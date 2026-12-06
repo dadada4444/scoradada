@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
 import { detail } from '../js/games/ttr.js';
+import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { ranking, winnersOf } from '../js/games/common.js';
 
 let ok = 0;
@@ -61,6 +62,41 @@ test('TTR décompte', () => {
   assert.equal(d.gares, 8);
   assert.equal(d.missions, 34);
   assert.equal(d.total, 37 + 8 + 34 + 10);
+});
+
+// ---- Tarot (FFT) ----
+const base = { petit: 'none', poignee: 0, chelem: 'none', partner: null };
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+test('Tarot garde réussie à 4', () => {
+  const d = { ...base, taker: 0, contract: 'garde', bouts: 2, pts: '49' }; // 41 nécessaires, +8
+  assert.equal(takerScore(d), 66);
+  assert.deepEqual(donneScores(4, d), [198, -66, -66, -66]);
+});
+test('Tarot petite chutée à 4', () => {
+  const d = { ...base, taker: 1, contract: 'petite', bouts: 1, pts: '48' }; // 51 nécessaires, -3
+  assert.deepEqual(donneScores(4, d), [28, -84, 28, 28]);
+});
+test('Tarot demi-point : 40,5 avec 2 bouts = chuté de 1', () => {
+  const d = { ...base, taker: 0, contract: 'petite', bouts: 2, pts: '40,5' };
+  assert.equal(contractResult(d).won, false);
+  assert.equal(takerScore(d), -26);
+});
+test('Tarot pile les points = réussi de 0', () => assert.equal(takerScore({ ...base, contract: 'petite', bouts: 3, pts: '36' }), 25));
+test('Tarot petit au bout, poignée et chelem', () => {
+  const d = { ...base, contract: 'garde', bouts: 2, pts: '41', petit: 'att', poignee: 20 };
+  assert.equal(takerScore(d), 50 + 20 + 20);
+  assert.equal(takerScore({ ...d, petit: 'def' }), 50 - 20 + 20);
+  const lost = { ...base, contract: 'garde', bouts: 2, pts: '31', petit: 'att', poignee: 30 };
+  assert.equal(takerScore(lost), -70 + 20 - 30);
+  assert.equal(takerScore({ ...base, contract: 'petite', bouts: 3, pts: '91', chelem: 'ann' }), 25 + 55 + 400);
+});
+test('Tarot à 3 et à 5 joueurs', () => {
+  const d = { ...base, taker: 0, contract: 'gsans', bouts: 3, pts: '40' }; // +4 → 29 × 4 = 116
+  assert.deepEqual(donneScores(3, d), [232, -116, -116]);
+  assert.deepEqual(donneScores(5, { ...d, partner: 2 }), [232, -116, 116, -116, -116]);
+  assert.deepEqual(donneScores(5, { ...d, partner: 0 }), [464, -116, -116, -116, -116]);
+  assert.equal(sum(donneScores(5, { ...d, partner: 3 })), 0);
+  assert.deepEqual(donneScores(4, { passed: true }), [0, 0, 0, 0]);
 });
 
 // ---- Classement ----

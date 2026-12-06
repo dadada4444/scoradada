@@ -2,12 +2,15 @@
 
 Compteur de points pour nos soirées jeux de société, pensé pour le téléphone.
 
+👉 **https://dadada4444.github.io/scoradada/**
+
 Jeux disponibles :
 
 | Jeu | Règles de comptage |
 | --- | --- |
 | 🏴‍☠️ **Skull King** | Score *Rascal* sur 10 manches. Mise exacte = 10 × n° de manche + bonus ; à un pli près = moitié (bonus compris) ; sinon 0. Bonus : 14 de couleur (+10), 14 noir (+20), sirène capturée par un pirate (+20), pirate capturé par le Skull King (+30), Skull King capturé par une sirène (+40), alliance Butin (+20). |
 | 🃏 **Le Barbu** | 6 manches, le plus petit score gagne : plis (5 pts), cœurs (5 pts), têtes (10 pts), dames (20 pts), roi de cœur (50 pts), manche libre. Les totaux incohérents s'affichent en rouge. Quand 52 n'est pas divisible par le nombre de joueurs, on indique ce qu'il y a dans les cartes écartées. |
+| 🌙 **Tarot** | Règles officielles FFT, 3 à 5 joueurs (appel au roi à 5). Par donne : (25 + écart) × contrat (Petite ×1, Garde ×2, Garde sans ×4, Garde contre ×6), points à faire selon les bouts (56 / 51 / 41 / 36), petit au bout (10 × contrat), poignée (20 / 30 / 40, au camp gagnant), chelem (+400 / +200 / −200). Le preneur marque ×2 (3 j.), ×3 (4 j.), ×2 avec l'appelé ×1 (5 j.) ou ×4 s'il joue seul. Donnes passées, correction de la dernière donne, fin de partie libre. |
 | 🚂 **Les Aventuriers du Rail – Europe** | Routes (1, 2, 3, 4, 6, 8 wagons → 1, 2, 4, 7, 15, 21 pts), gares non utilisées (4 pts chacune), missions réussies / ratées, plus long chemin (+10). |
 
 Fonctions : gestion des joueurs, tirage au sort du premier donneur puis popup « qui distribue » à chaque manche, partie en cours sauvegardée automatiquement, historique des résultats filtrable par joueur et par jeu, export / import des données.
@@ -31,7 +34,7 @@ Aucune compilation : HTML, CSS et JavaScript (modules ES) purs.
 ```
 index.html              page unique
 css/style.css           styles + thèmes de chaque jeu
-img/*.svg               arrière-plans (cartes, pirates, trains, dés)
+img/*.svg               arrière-plans (cartes, pirates, trains, tarot, dés)
 js/app.js               navigation et gestion des actions
 js/store.js             sauvegarde locale
 js/ui.js                composants (compteurs, popups…)

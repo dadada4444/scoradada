@@ -61,6 +61,14 @@ body[data-theme="trains"] {
   --bar: #4a2e1c;
   --on-bg: #3b2414;
 }
+body[data-theme="tarot"] {
+  --bg: #4a1028;
+  --bg-img: url("../img/tarot.svg");
+  --bg-grad: radial-gradient(circle at 50% 10%, rgba(255, 200, 120, 0.14), rgba(0, 0, 0, 0.45) 85%);
+  --bg-size: 240px;
+  --primary: #7a1f3d;
+  --bar: #2b0816;
+}
 
 body {
   margin: 0;
@@ -476,6 +484,13 @@ table.scores { border-collapse: collapse; width: 100%; font-variant-numeric: tab
 .theme-cards { background-color: #0e5a36; background-image: url("../img/cards.svg"); }
 .theme-pirates { background-color: #0b1d33; background-image: url("../img/pirates.svg"); }
 .theme-trains { background-color: #e8d9b5; background-image: url("../img/trains.svg"); color: #3b2414; }
+.theme-tarot { background-color: #4a1028; background-image: url("../img/tarot.svg"); }
+
+/* ---------- Tarot ---------- */
+.choice-grid.four { grid-template-columns: repeat(4, 1fr); }
+.choice .small { font-weight: 500; opacity: 0.85; }
+.pts.pos { color: var(--ok); }
+.pts.neg { color: var(--bad); }
 
 /* ---------- Résultats ---------- */
 .stats { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
