@@ -1,0 +1,17 @@
+{
+  "name": "ScoraDada",
+  "short_name": "ScoraDada",
+  "description": "Compteur de points pour Skull King, le Barbu et les Aventuriers du Rail",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#2e2350",
+  "theme_color": "#1e1638",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

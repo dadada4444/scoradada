@@ -1,0 +1,50 @@
+# 🎲 ScoraDada
+
+Compteur de points pour nos soirées jeux de société, pensé pour le téléphone.
+
+Jeux disponibles :
+
+| Jeu | Règles de comptage |
+| --- | --- |
+| 🏴‍☠️ **Skull King** | Score *Rascal* sur 10 manches. Mise exacte = 10 × n° de manche + bonus ; à un pli près = moitié (bonus compris) ; sinon 0. Bonus : 14 de couleur (+10), 14 noir (+20), sirène capturée par un pirate (+20), pirate capturé par le Skull King (+30), Skull King capturé par une sirène (+40), alliance Butin (+20). |
+| 🃏 **Le Barbu** | 6 manches, le plus petit score gagne : plis (5 pts), cœurs (5 pts), têtes (10 pts), dames (20 pts), roi de cœur (50 pts), manche libre. Les totaux incohérents s'affichent en rouge. Quand 52 n'est pas divisible par le nombre de joueurs, on indique ce qu'il y a dans les cartes écartées. |
+| 🚂 **Les Aventuriers du Rail – Europe** | Routes (1, 2, 3, 4, 6, 8 wagons → 1, 2, 4, 7, 15, 21 pts), gares non utilisées (4 pts chacune), missions réussies / ratées, plus long chemin (+10). |
+
+Fonctions : gestion des joueurs, tirage au sort du premier donneur puis popup « qui distribue » à chaque manche, partie en cours sauvegardée automatiquement, historique des résultats filtrable par joueur et par jeu, export / import des données.
+
+## 📱 Installer sur Android
+
+1. Ouvrir le site avec **Chrome** sur le téléphone.
+2. Menu ⋮ → **Ajouter à l'écran d'accueil** → **Installer**.
+3. L'appli s'ouvre alors en plein écran, comme une vraie appli, et fonctionne **sans connexion**.
+
+Les données restent **sur le téléphone** (stockage local du navigateur). Pensez à utiliser *Joueurs → Exporter* de temps en temps.
+
+## 🌐 Mise en ligne (GitHub Pages)
+
+Dans le dépôt GitHub : **Settings → Pages → Build and deployment → Source : Deploy from a branch**, branche `main`, dossier `/ (root)`. Le site est ensuite disponible à l'adresse `https://<utilisateur>.github.io/scoradada/`.
+
+## 🛠️ Développement
+
+Aucune compilation : HTML, CSS et JavaScript (modules ES) purs.
+
+```
+index.html              page unique
+css/style.css           styles + thèmes de chaque jeu
+img/*.svg               arrière-plans (cartes, pirates, trains, dés)
+js/app.js               navigation et gestion des actions
+js/store.js             sauvegarde locale
+js/ui.js                composants (compteurs, popups…)
+js/pages/               pages Partie, Résultats, Joueurs
+js/games/               un fichier par jeu (+ common.js)
+sw.js                   mode hors-ligne
+tests/                  tests des calculs de points
+```
+
+Tester en local : lancer un petit serveur web dans le dossier (par ex. `python -m http.server`) puis ouvrir `http://localhost:8000`.
+
+Tests : `node tests/scoring.test.mjs`
+
+**Ajouter un jeu** : copier un fichier de `js/games/`, l'adapter, puis l'ajouter dans `js/games/index.js` (et dans la liste `ASSETS` de `sw.js`).
+
+Après une modification, incrémenter `VERSION` dans `sw.js` pour que les téléphones récupèrent la nouvelle version.

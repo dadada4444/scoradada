@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1e1638">
+  <meta name="description" content="ScoraDada – le compteur de points de nos jeux de société">
+  <title>ScoraDada</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-theme="default">
+  <header class="topbar">
+    <h1 class="brand">Scora<span>Dada</span></h1>
+  </header>
+
+  <main id="app" tabindex="-1"></main>
+
+  <nav class="tabbar" aria-label="Navigation principale">
+    <a href="#/partie" data-tab="partie"><span aria-hidden="true">🎲</span>Partie</a>
+    <a href="#/resultats" data-tab="resultats"><span aria-hidden="true">🏆</span>Résultats</a>
+    <a href="#/joueurs" data-tab="joueurs"><span aria-hidden="true">👥</span>Joueurs</a>
+  </nav>
+
+  <noscript><p style="padding:16px;color:#fff">ScoraDada a besoin de JavaScript pour fonctionner.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
