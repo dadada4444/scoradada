@@ -94,37 +94,6 @@ ${known.join(String.fromCharCode(10))}`
 - Write the warnings in short French sentences.`;
 }
 
-/** Prompt pour une zone agrandie (image 1 = vue d'ensemble, image 2 = zoom) */
-export function buildTilePrompt(colorIds, zone, zones) {
-  const cols = colorIds.map((id) => colorOf(id).en).join(', ');
-  return `You receive two images of the board game "Ticket to Ride: Europe" at the end of a game.
-Image 1 is the whole board, small: use it ONLY to know where you are on the map.
-Image 2 is a ZOOM on one part of the board (part ${zone} of ${zones}). Read the route names, city names and plastic cars in Image 2.
-Players use these plastic train car colours: ${cols}.
-
-List the routes whose PLASTIC train cars you can clearly see in Image 2 (Image 2 only), for each colour, and the stations (small plastic houses on a city) you see in Image 2.
-- A route can be cut by the edge of the zoom: list it if you see at least one of its plastic cars and can tell which route it is.
-- The coloured rectangles PRINTED on the cardboard map are NOT cars: a route with only printed spaces is empty and must not be listed. Plastic cars are raised 3D pieces with a shadow.
-- Use ONLY route names from the official list below; two cities not linked in this list are not connected.
-- On a double route, each track can belong to a different colour.
-- Report a colour with an empty list if none of its cars is in Image 2.
-
-Official list of ALL routes:
-${MAP_ROUTES.map((r) => `- ${r.id}${r.double ? ' [double route]' : ''}`).join(String.fromCharCode(10))}
-
-Write any warning in short French sentences.`;
-}
-
-/** Fusionne les réponses des zones en une seule réponse */
-export function mergeTileResults(results) {
-  const ok = results.filter(Boolean);
-  return {
-    board_visible: true,
-    players: ok.flatMap((r) => r.players || []),
-    warnings: [...new Set(ok.flatMap((r) => r.warnings || []))].slice(0, 5),
-  };
-}
-
 /** Schéma JSON imposé à la réponse de l'IA */
 export function buildSchema(colorIds) {
   const enums = colorIds.map((id) => colorOf(id).en);
@@ -701,28 +670,10 @@ const actions = {
       const v = String(q.rest ?? '').trim();
       return v === '' || !Number.isFinite(Number(v)) ? null : WAGONS - Number(v);
     });
-    const close = ai.busyOverlay('Découpage des photos en zones…');
+    const close = ai.busyOverlay(shots.length > 1 ? `L'IA compte les wagons sur ${shots.length} photos…` : "L'IA compte les wagons…");
     let result;
     try {
-      // L'IA « zoome » : chaque photo est découpée en zones qui se chevauchent, analysées une par une
-      const jobs = [];
-      for (const sh of shots) {
-        const { overview, tiles } = await ai.cutTiles(sh.data, shots.length);
-        tiles.forEach((tile) => jobs.push({ overview, tile }));
-      }
-      let done = 0;
-      close.update(`L'IA examine la zone 1 / ${jobs.length}…`);
-      const outs = await ai.mapLimit(jobs, 2, async (job, k) => {
-        const r = await ai.analyseImage({ images: [job.overview, job.tile], prompt: buildTilePrompt(colors, k + 1, jobs.length), schema: buildSchema(colors) });
-        done++;
-        close.update(`L'IA examine la zone ${Math.min(done + 1, jobs.length)} / ${jobs.length}…`);
-        return r;
-      });
-      const good = outs.filter((o) => o.ok).map((o) => o.value);
-      if (!good.length) throw outs[0].error;
-      result = mergeTileResults(good);
-      const failed = outs.filter((o) => !o.ok).length;
-      if (failed) result.warnings.unshift(`${failed} zone(s) sur ${jobs.length} n'ont pas pu être analysées : vérifie bien la liste.`);
+      result = await ai.analyseImage({ images: shots.map((sh) => sh.data), prompt: buildPrompt(colors, shots.length, placed), schema: buildSchema(colors) });
     } catch (err) {
       close();
       await alertBox(esc(err.message), 'Analyse impossible');
@@ -730,7 +681,6 @@ const actions = {
     }
     close();
     const agg = aggregateRoutes(result, colors);
-    agg.forEach((a) => (a.dupes = 0)); // une même route vue sur deux zones voisines : normal
     if (agg.some((a) => a.list.length)) {
       const close2 = ai.busyOverlay('Vérification route par route…');
       try {
