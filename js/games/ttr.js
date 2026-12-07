@@ -222,7 +222,11 @@ export function applyVerification(agg, colors, verify) {
     const keep = (id) => {
       const seen = checks.filter((c) => c.route === id).map((c) => c.seen);
       if (!seen.length || seen.includes(en)) return 'yes'; // pas vérifiée, ou bien vue de la bonne couleur
-      return seen.includes('unclear') ? 'unclear' : 'no';
+      if (seen.includes('unclear')) return 'unclear';
+      // route double où l'IA a vu une autre couleur : souvent les wagons de l'autre voie, ou la voie imprimée d'à côté.
+      // On ne retire pas, on demande de vérifier.
+      if (ROUTE_BY_ID.get(id)?.double && seen.some((x) => x !== 'empty')) return 'unclear';
+      return 'no';
     };
     a.removed = a.list.filter((id) => keep(id) === 'no');
     a.list = a.list.filter((id) => !a.removed.includes(id));
@@ -280,13 +284,11 @@ function photoPanel(cur) {
         return `<button type="button" class="color-btn" style="--sw:${c.hex}" aria-pressed="${st.colors[i] === c.id}" ${taken ? 'disabled' : ''}
           data-act="tt-color" data-i="${i}" data-c="${c.id}" aria-label="${esc(pl.name)} : ${c.label}${taken ? ' (déjà prise)' : ''}" title="${c.label}"></button>`;
       }).join('');
-      return `<li class="row-item ai-player"><span>${esc(pl.name)}
-          <label class="rest-mini muted small">Wagons restants <input class="num" type="number" inputmode="numeric" min="0" max="${WAGONS}" placeholder="?" data-input="tt-rest-i" data-i="${i}" value="${esc(st.p[i].rest ?? '')}"></label></span>
-        <span class="colors">${btns}</span></li>`;
+      return `<li class="row-item"><span>${esc(pl.name)}</span><span class="colors">${btns}</span></li>`;
     })
     .join('');
   const body = st.photoOpen
-    ? `<p class="muted small">1. Choisis la couleur de chaque joueur et, si possible, note ses wagons restants (ça aide beaucoup l'IA à ne pas ajouter de routes vides). 2. Prends le plateau en photo (en une ou plusieurs fois), bien de face, sans reflet. 3. Vérifie les routes et gares pré-remplies, puis ajoute les missions.</p>
+    ? `<p class="muted small">1. Choisis la couleur de chaque joueur. 2. Prends le plateau en photo (en une ou plusieurs fois), bien de face, sans reflet. 3. Vérifie les routes et gares pré-remplies, puis ajoute les missions.</p>
       <ul class="rows">${rows}</ul>
       ${
         ready
@@ -373,6 +375,20 @@ function longestHtml(st, i) {
     <span class="small">${mine.cities.map(esc).join(' → ')}</span><br><span class="small">${verdict}</span></p>`;
 }
 
+/** Routes que la vérification a retirées : on peut les remettre d'un geste si elle s'est trompée */
+function removedHtml(p) {
+  const ids = (p.removed || []).filter((id) => ROUTE_BY_ID.has(id) && !(p.list || []).includes(id));
+  if (!ids.length) return '';
+  return `<details class="removed-box"><summary class="small">🔎 ${plural(ids.length, 'route')} retirée${ids.length > 1 ? 's' : ''} par la vérification de l'IA (à contrôler)</summary>
+    <ul class="rows">${ids
+      .map((id) => {
+        const r = ROUTE_BY_ID.get(id);
+        return `<li class="row-item route-item"><span class="muted">${esc(r.a)} – ${esc(r.b)} <span class="small">${plural(r.len, 'wagon')}</span></span>
+          <button type="button" class="btn small-btn" data-act="tt-route-restore" data-id="${esc(id)}">↩ Remettre</button></li>`;
+      })
+      .join('')}</ul></details>`;
+}
+
 function routeListHtml(st, i) {
   const p = st.p[i];
   const free = availableRoutes(st, i);
@@ -411,6 +427,7 @@ function routeListHtml(st, i) {
     .join('');
   return `${p.ai ? '<p class="muted small">🤖 Liste pré-remplie par l\'IA : compare-la au plateau, retire ✕ les routes en trop et ajoute celles qui manquent.</p>' : ''}
     ${longestHtml(st, i)}
+    ${removedHtml(p)}
     <ul class="rows route-list">${items || '<li class="row-item muted small">Aucune route pour l\'instant.</li>'}</ul>
     <label class="sr-only" for="tt-add">Ajouter une route</label>
     <select id="tt-add" class="route-add" data-change="tt-route-add">
@@ -561,6 +578,16 @@ const actions = {
     updateLongest(cur().state);
     save();
   },
+  'tt-route-restore'(el) {
+    const p = player();
+    const id = el.dataset.id;
+    if (!Array.isArray(p.list) || !ROUTE_BY_ID.has(id)) return;
+    if (!p.list.includes(id)) p.list = [...p.list, id];
+    p.removed = (p.removed || []).filter((x) => x !== id);
+    p.r = countsOf(p.list);
+    updateLongest(cur().state);
+    save();
+  },
   'tt-route-ok'(el) {
     const p = player();
     p.doubt = (p.doubt || []).filter((id) => id !== el.dataset.id);
@@ -586,10 +613,6 @@ const actions = {
   },
   'tt-ko'(el) {
     player().ko = el.value;
-    save();
-  },
-  'tt-rest-i'(el) {
-    cur().state.p[Number(el.dataset.i)].rest = el.value;
     save();
   },
   'tt-rest'(el) {
@@ -682,6 +705,7 @@ const actions = {
       const p = c.state.p[i];
       p.list = [...a.list];
       p.doubt = [...a.doubt];
+      p.removed = [...(a.removed || [])];
       p.r = countsOf(p.list);
       p.gares = a.stations;
       p.ai = { at: new Date().toISOString() };

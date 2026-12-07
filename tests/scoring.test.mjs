@@ -241,6 +241,11 @@ test('Aventuriers : vérification neutre et wagons posés', () => {
   assert.deepEqual(agg[1].list, ['Roma – Venezia (2)']); // la vérification n'ajoute jamais rien
   assert.deepEqual(agg[1].removed, []);
   assert.match(buildPrompt(['bleu', 'vert'], 1, [6, null]), /- blue: exactly 6 cars placed/);
+  // route double : la voie imprimée voisine trompe la vérification, on marque à vérifier au lieu de retirer
+  const dbl = aggregateRoutes({ players: [{ color: 'blue', stations: [], routes: ['Berlin – Warszawa (4)'] }] }, ['bleu']);
+  applyVerification(dbl, ['bleu'], { checks: [{ route: 'Berlin – Warszawa (4)', seen: 'green' }] });
+  assert.deepEqual(dbl[0].list, ['Berlin – Warszawa (4)']);
+  assert.deepEqual(dbl[0].doubt, ['Berlin – Warszawa (4)']);
   assert.doesNotMatch(buildPrompt(['bleu', 'vert']), /exactly/);
 });
 

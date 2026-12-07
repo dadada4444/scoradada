@@ -677,5 +677,6 @@ input.text {
 .route-jump { border-top: 1px dashed var(--line, #ccc); }
 .longest { line-height: 1.4; }
 .route-doubt { background: #fff6dd; border-radius: 8px; padding-left: 6px; }
-.rest-mini { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
-.rest-mini .num { width: 64px; padding: 4px 6px; }
+.removed-box { margin: 6px 0 10px; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 10px; }
+.removed-box summary { cursor: pointer; font-weight: 600; }
+.small-btn { padding: 6px 10px; font-size: .85rem; width: auto; }
