@@ -4,6 +4,7 @@ import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
 import { detail } from '../js/games/ttr.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
+import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
 
 let ok = 0;
@@ -97,6 +98,26 @@ test('Tarot à 3 et à 5 joueurs', () => {
   assert.deepEqual(donneScores(5, { ...d, partner: 0 }), [464, -116, -116, -116, -116]);
   assert.equal(sum(donneScores(5, { ...d, partner: 3 })), 0);
   assert.deepEqual(donneScores(4, { passed: true }), [0, 0, 0, 0]);
+});
+
+// ---- Flip 7 ----
+test('Flip 7 : nombres, ×2, modificateurs, bonus Flip 7, doublon', () => {
+  const h = (o) => ({ nums: [], mods: [], x2: false, bust: false, ...o });
+  assert.equal(handScore(h({ nums: [3, 7, 12] })), 22);
+  assert.equal(handScore(h({ nums: [3, 7, 12], x2: true, mods: [4, 10] })), 22 * 2 + 14); // le ×2 ne double pas les bonus
+  assert.equal(handScore(h({ nums: [0, 1, 2, 3, 4, 5, 6] })), 21 + 15); // Flip 7
+  assert.equal(handDetail(h({ nums: [0, 1, 2, 3, 4, 5, 6], x2: true, mods: [2] })).total, 42 + 2 + 15);
+  assert.equal(handScore(h({ nums: [12, 11], mods: [10], bust: true })), 0);
+  assert.equal(handScore(h({ mods: [6] })), 6);
+});
+test('Flip 7 : cartes impossibles et totaux', () => {
+  const h = (o) => ({ nums: [], mods: [], x2: false, bust: false, ...o });
+  assert.deepEqual(deckIssues([h({ nums: [5] }), h({ nums: [6] })], ['A', 'B']), []);
+  const issues = deckIssues([h({ nums: [1], mods: [10] }), h({ nums: [1], mods: [10] }), h({ bust: true, nums: [1] })], ['A', 'B', 'C']);
+  assert.equal(issues.length, 2); // un seul « 1 », un seul +10 (le joueur éliminé ne compte pas)
+  assert.match(deckIssues([h({}), h({ nums: [2] })], ['A', 'B'])[0], /A n'a aucune carte/);
+  const cur = { players: [{}, {}], state: { rounds: [{ scores: [10, 30] }, { scores: [25, 0] }] } };
+  assert.deepEqual(f7Totals(cur), [35, 30]);
 });
 
 // ---- Classement ----

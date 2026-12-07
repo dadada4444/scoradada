@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="230" height="230" viewBox="0 0 230 230">
+  <g fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3">
+    <rect x="-20" y="-28" width="40" height="56" rx="6" transform="translate(52 58) rotate(-12)"/>
+    <rect x="-20" y="-28" width="40" height="56" rx="6" transform="translate(170 160) rotate(16)"/>
+    <rect x="-20" y="-28" width="40" height="56" rx="6" transform="translate(60 178) rotate(8)"/>
+  </g>
+  <g fill="#fff" fill-opacity=".14" font-family="Arial, sans-serif" font-weight="900" text-anchor="middle">
+    <text x="52" y="68" font-size="30" transform="rotate(-12 52 58)">7</text>
+    <text x="170" y="170" font-size="26" transform="rotate(16 170 160)">12</text>
+    <text x="60" y="188" font-size="22" transform="rotate(8 60 178)">×2</text>
+    <text x="165" y="60" font-size="22">+10</text>
+  </g>
+</svg>

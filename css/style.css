@@ -69,6 +69,14 @@ body[data-theme="tarot"] {
   --primary: #7a1f3d;
   --bar: #2b0816;
 }
+body[data-theme="flip7"] {
+  --bg: #12324a;
+  --bg-img: url("../img/flip7.svg");
+  --bg-grad: radial-gradient(circle at 50% 10%, rgba(255, 220, 120, 0.18), rgba(0, 0, 0, 0.4) 85%);
+  --bg-size: 230px;
+  --primary: #d6452f;
+  --bar: #0a1e2e;
+}
 
 body {
   margin: 0;
@@ -485,6 +493,7 @@ table.scores { border-collapse: collapse; width: 100%; font-variant-numeric: tab
 .theme-pirates { background-color: #0b1d33; background-image: url("../img/pirates.svg"); }
 .theme-trains { background-color: #e8d9b5; background-image: url("../img/trains.svg"); color: #3b2414; }
 .theme-tarot { background-color: #4a1028; background-image: url("../img/tarot.svg"); }
+.theme-flip7 { background-color: #12324a; background-image: url("../img/flip7.svg"); }
 
 /* ---------- Tarot ---------- */
 .choice-grid.four { grid-template-columns: repeat(4, 1fr); }
@@ -561,3 +570,28 @@ table.scores { border-collapse: collapse; width: 100%; font-variant-numeric: tab
   .game-grid { grid-template-columns: 1fr 1fr; }
   .game-grid .game-card:first-child { grid-column: span 2; }
 }
+
+/* ---------- Flip 7 ---------- */
+.f7-progress { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; margin-top: 10px; }
+.f7-progress span { display: block; height: 100%; background: var(--primary); border-radius: 4px; }
+.f7-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 8px; }
+.f7-grid.mods { grid-template-columns: repeat(6, 1fr); }
+.f7-card {
+  appearance: none;
+  min-height: 52px;
+  border: 2px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 1.25rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+.f7-card.mod { font-size: 1.05rem; color: #1d6f42; }
+.f7-card.x2 { color: #8a4b00; }
+.f7-card[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); }
+.f7-card:disabled { opacity: 0.35; cursor: not-allowed; }
+.f7-bust[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); }
+.f7-bust-note { font-weight: 700; color: var(--bad); margin: 12px 0; }
+@media (max-width: 360px) { .f7-grid.mods { grid-template-columns: repeat(3, 1fr); } }
