@@ -676,3 +676,4 @@ input.text {
 .route-net { list-style: none; padding: 8px 2px 2px; font-weight: 600; }
 .route-jump { border-top: 1px dashed var(--line, #ccc); }
 .longest { line-height: 1.4; }
+.route-doubt { background: #fff6dd; border-radius: 8px; padding-left: 6px; }

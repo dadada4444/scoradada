@@ -67,8 +67,14 @@ Combine them into ONE answer: report each claimed route only once and each stati
   return `${intro}
 Players' plastic train cars sit on routes between cities. Players in this game use these plastic colours: ${cols}.
 
+VERY IMPORTANT – printed spaces versus plastic cars:
+The map itself has coloured route spaces PRINTED on it (flat rectangles with a thin outline, in red, blue, green, yellow, black, white, orange, pink or grey). They are part of the cardboard and belong to NOBODY.
+A route is claimed only when 3D PLASTIC TRAIN CARS are physically placed on it: small raised pieces that cast a shadow, have a glossy/plastic look and a 3D shape, and hide the printed space under them.
+A printed blue route with no plastic car on it is an EMPTY route, even if a player plays blue. Most routes of the map stay empty at the end of a game.
+
 For EACH of these colours:
-- list every route fully covered by that colour's train cars, using ONLY route names from the official list below (format "City A – City B (length)"; the length is the number of spaces, i.e. of cars on the route);
+- list every route fully covered by that colour's PLASTIC train cars, using ONLY route names from the official list below (format "City A – City B (length)"; the length is the number of spaces, i.e. of cars on the route);
+  for each route, give "cars_seen": the number of plastic cars you actually see on it (0 if the spaces are only printed), and "certain": false if you hesitate;
 - list the cities where a station of that colour stands (stations are small plastic houses placed on a city), using only city names from the map.
 
 Official list of ALL routes of the Europe map (no other route exists; two cities that are not linked in this list are NOT connected):
@@ -76,7 +82,7 @@ ${MAP_ROUTES.map((r) => `- ${r.id}${r.double ? ' [double route: two parallel tra
 
 Be careful:
 - Check that the two cities are really the two ends of the cars you see, and that the number of cars matches the length.
-- Do not confuse the colour printed on the empty route spaces of the map with the colour of the plastic cars placed on them.
+- Do not confuse the colour printed on the empty route spaces of the map with the colour of the plastic cars placed on them: never list a route just because its printed spaces have the player's colour. Only list it if you can see the plastic cars.
 - On a double route, each track can belong to a different player.
 - Tunnels and ferries count like any other route.
 - A player has at most ${WAGONS} cars and ${STATIONS} stations.
@@ -102,7 +108,20 @@ export function buildSchema(colorIds) {
           required: ['color', 'routes', 'stations'],
           properties: {
             color: { type: 'string', enum: enums },
-            routes: { type: 'array', items: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) }, description: 'routes covered by this colour' },
+            routes: {
+              type: 'array',
+              description: 'routes covered by plastic train cars of this colour',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['route', 'cars_seen', 'certain'],
+                properties: {
+                  route: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) },
+                  cars_seen: { type: 'integer', description: 'number of plastic cars actually seen on this route (0 if only printed spaces)' },
+                  certain: { type: 'boolean' },
+                },
+              },
+            },
             stations: { type: 'array', items: { type: 'string', enum: CITIES }, description: 'cities where a station of this colour stands' },
           },
         },
@@ -115,6 +134,7 @@ export function buildSchema(colorIds) {
 /** Retrouve la route de la carte correspondant à ce que l'IA a répondu (identifiant, ou ancien format {from, to}) */
 function toRoute(x) {
   if (typeof x === 'string') return ROUTE_BY_ID.get(x) || null;
+  if (x && typeof x === 'object' && typeof x.route === 'string') return ROUTE_BY_ID.get(x.route) || null;
   if (x && typeof x === 'object') {
     const r = findRoute(x.from, x.to);
     return r && (!x.length || x.length === r.len) ? r : null;
@@ -131,13 +151,22 @@ export function aggregateRoutes(result, colors) {
     const all = entries.flatMap((x) => x.routes || []);
     const list = [];
     const unknown = [];
+    const empty = []; // l'IA reconnaît elle-même ne pas voir assez de wagons dessus
+    const doubt = [];
     let dupes = 0;
     all.forEach((x) => {
       const r = toRoute(x);
-      if (!r) unknown.push(typeof x === 'string' ? x : `${x?.from} – ${x?.to}`);
+      if (!r) unknown.push(typeof x === 'string' ? x : x?.route || `${x?.from} – ${x?.to}`);
       else if (list.includes(r.id)) dupes++; // vue sur plusieurs photos
-      else list.push(r.id);
+      else if (x && typeof x === 'object' && Number.isFinite(x.cars_seen) && x.cars_seen < r.len) {
+        if (!empty.includes(r.id)) empty.push(r.id);
+      } else {
+        list.push(r.id);
+        if (x && x.certain === false) doubt.push(r.id);
+      }
     });
+    // vue vide sur une photo mais pleine sur une autre : on la garde
+    const emptyOnly = empty.filter((id) => !list.includes(id));
     const counts = countsOf(list);
     const cityNames = new Set(CITIES.map(normCity));
     const stationList = entries.flatMap((x) => (Array.isArray(x.stations) ? x.stations : []));
@@ -145,7 +174,7 @@ export function aggregateRoutes(result, colors) {
       new Set(stationList.map(normCity).filter((c) => cityNames.has(c))).size +
       entries.reduce((s, x) => s + (Array.isArray(x.stations) ? 0 : Number(x.stations) || 0), 0);
     const wagons = ROUTES.reduce((s, [len]) => s + counts[len] * len, 0);
-    return { found: entries.length > 0, list: sortRoutes(list), routes: list, unknown, dupes, counts, stations: Math.min(STATIONS, Math.max(0, stations)), rawStations: stations, wagons, conflicts: [] };
+    return { found: entries.length > 0, list: sortRoutes(list), routes: list, unknown, empty: emptyOnly, doubt, removed: [], dupes, counts, stations: Math.min(STATIONS, Math.max(0, stations)), rawStations: stations, wagons, conflicts: [] };
   });
   // Une route simple ne peut appartenir qu'à un seul joueur
   out.forEach((a, i) =>
@@ -155,6 +184,58 @@ export function aggregateRoutes(result, colors) {
     }),
   );
   return out;
+}
+
+/** Deuxième passe : on redemande à l'IA, route par route, s'il y a vraiment des wagons en plastique dessus */
+export function buildVerifyPrompt(agg, colors, photos = 1) {
+  const lines = agg.flatMap((a, i) => a.list.map((id) => `- ${colorOf(colors[i]).en}: ${id}`));
+  return `${photos > 1 ? `These ${photos} photos show the SAME board` : 'This photo shows the board'} of "Ticket to Ride: Europe" at the end of a game.
+A first reading claimed that the following routes are covered by plastic train cars of the given colour:
+${lines.join('\n')}
+
+Check each one carefully. The map has coloured route spaces PRINTED on the cardboard; they belong to nobody. A route is claimed only if 3D PLASTIC TRAIN CARS (raised, glossy, casting a shadow) of that colour are physically placed on ALL its spaces.
+For each line, answer "yes" if the plastic cars of that colour are really there, "no" if the spaces are empty (only printed colour) or the cars are of another colour, "unclear" if you cannot tell (hidden, blurry, cut off).
+Return one check per line, with exactly the same colour and route.`;
+}
+
+export function buildVerifySchema(colors) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['checks'],
+    properties: {
+      checks: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['color', 'route', 'verdict'],
+          properties: {
+            color: { type: 'string', enum: colors.map((id) => colorOf(id).en) },
+            route: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) },
+            verdict: { type: 'string', enum: ['yes', 'no', 'unclear'] },
+          },
+        },
+      },
+    },
+  };
+}
+
+/** Applique la vérification : « no » retire la route, « unclear » la marque à vérifier */
+export function applyVerification(agg, colors, verify) {
+  const checks = (verify && verify.checks) || [];
+  agg.forEach((a, i) => {
+    const en = colorOf(colors[i]).en;
+    const verdictOf = (id) => checks.find((c) => c.color === en && c.route === id)?.verdict;
+    a.removed = a.list.filter((id) => verdictOf(id) === 'no');
+    a.list = a.list.filter((id) => !a.removed.includes(id));
+    a.routes = a.list;
+    a.doubt = [...new Set([...a.doubt.filter((id) => a.list.includes(id)), ...a.list.filter((id) => verdictOf(id) === 'unclear')])];
+    a.counts = countsOf(a.list);
+    a.wagons = ROUTES.reduce((s, [len]) => s + a.counts[len] * len, 0);
+    a.conflicts = a.conflicts.filter((id) => a.list.includes(id) && agg.some((b, j) => j !== i && b.list.includes(id)));
+  });
+  return agg;
 }
 
 // ---------- Affichage ----------
@@ -317,9 +398,13 @@ function routeListHtml(st, i) {
         head +
         b.steps
           .map(
-            (r, j) => `<li class="row-item route-item${j > 0 && b.steps[j - 1].to !== r.from ? ' route-jump' : ''}"><span>${esc(r.from)} → ${esc(r.to)} <span class="muted small">${plural(r.len, 'wagon')}</span></span>
+            (r, j) => {
+              const unsure = (p.doubt || []).includes(r.id);
+              return `<li class="row-item route-item${j > 0 && b.steps[j - 1].to !== r.from ? ' route-jump' : ''}${unsure ? ' route-doubt' : ''}"><span>${unsure ? '❓ ' : ''}${esc(r.from)} → ${esc(r.to)} <span class="muted small">${plural(r.len, 'wagon')}${unsure ? ' · à vérifier' : ''}</span></span>
         <span class="route-pts"><strong>${r.pts} pt${r.pts > 1 ? 's' : ''}</strong>
-        <button type="button" class="icon-btn danger" data-act="tt-route-del" data-id="${esc(r.id)}" aria-label="Retirer ${esc(r.from)} – ${esc(r.to)}">✕</button></span></li>`,
+        ${unsure ? `<button type="button" class="icon-btn" data-act="tt-route-ok" data-id="${esc(r.id)}" aria-label="Confirmer ${esc(r.from)} – ${esc(r.to)}">✓</button>` : ''}
+        <button type="button" class="icon-btn danger" data-act="tt-route-del" data-id="${esc(r.id)}" aria-label="Retirer ${esc(r.from)} – ${esc(r.to)}">✕</button></span></li>`;
+            },
           )
           .join('')
       );
@@ -423,6 +508,9 @@ export function summaryHtml(players, colors, agg, result) {
         a.unknown.length ? `${a.unknown.length} route(s) inexistante(s) sur la carte ignorée(s) : ${a.unknown.join(', ')}` : '',
         a.conflicts.length ? `aussi attribuée(s) à un autre joueur : ${a.conflicts.join(', ')}` : '',
         a.dupes ? `${a.dupes} route(s) vue(s) sur plusieurs photos, comptée(s) une fois` : '',
+        a.empty?.length ? `écartée(s) car sans wagons visibles : ${a.empty.join(', ')}` : '',
+        a.removed?.length ? `retirée(s) à la vérification (pas de wagons en plastique) : ${a.removed.join(', ')}` : '',
+        a.doubt?.length ? `${a.doubt.length} route(s) à vérifier, marquée(s) ❓ dans la liste` : '',
         a.rawStations > STATIONS ? `${a.rawStations} gares vues, ramené à ${STATIONS}` : '',
       ].filter(Boolean);
       return `<li class="row-item ai-sum"><span>${swatch(col, 'mini')}<strong>${esc(pl.name)}</strong><br>
@@ -473,9 +561,15 @@ const actions = {
     updateLongest(cur().state);
     save();
   },
+  'tt-route-ok'(el) {
+    const p = player();
+    p.doubt = (p.doubt || []).filter((id) => id !== el.dataset.id);
+    save();
+  },
   'tt-route-del'(el) {
     const p = player();
     if (!Array.isArray(p.list)) return;
+    p.doubt = (p.doubt || []).filter((id) => id !== el.dataset.id);
     p.list = p.list.filter((id) => id !== el.dataset.id);
     p.r = countsOf(p.list);
     updateLongest(cur().state);
@@ -555,6 +649,16 @@ const actions = {
     }
     close();
     const agg = aggregateRoutes(result, colors);
+    if (agg.some((a) => a.list.length)) {
+      const close2 = ai.busyOverlay('Vérification route par route…');
+      try {
+        const verify = await ai.analyseImage({ images: shots.map((sh) => sh.data), prompt: buildVerifyPrompt(agg, colors, shots.length), schema: buildVerifySchema(colors) });
+        applyVerification(agg, colors, verify);
+      } catch {
+        (result.warnings ||= []).push("La vérification route par route n'a pas pu être faite : contrôle bien chaque route.");
+      }
+      close2();
+    }
     const ok = await showModal({
       title: "🤖 Résultat de l'analyse",
       body: summaryHtml(c.players, colors, agg, result),
@@ -568,6 +672,7 @@ const actions = {
     agg.forEach((a, i) => {
       const p = c.state.p[i];
       p.list = [...a.list];
+      p.doubt = [...a.doubt];
       p.r = countsOf(p.list);
       p.gares = a.stations;
       p.ai = { at: new Date().toISOString() };

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
-import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount } from '../js/games/ttr.js';
+import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount, buildVerifyPrompt, buildVerifySchema, applyVerification } from '../js/games/ttr.js';
 import { MAP_ROUTES, CITIES, findRoute, longestPath, chainOrder } from '../js/games/ttr-map.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
@@ -164,7 +164,8 @@ test("Aventuriers : lecture de la photo par l'IA", () => {
   const schema = buildSchema(['jaune', 'noir']);
   const pl = schema.properties.players.items.properties;
   assert.deepEqual(pl.color.enum, ['yellow', 'black']);
-  assert.equal(pl.routes.items.enum.length, 90);
+  assert.equal(pl.routes.items.properties.route.enum.length, 90);
+  assert.deepEqual(pl.routes.items.required, ['route', 'cars_seen', 'certain']);
   assert.equal(pl.stations.items.enum.length, 47);
   assert.match(buildPrompt(['vert', 'rouge']), /green, red/);
   assert.match(buildPrompt(['vert']), /Petrograd – Stockholm \(8\)/);
@@ -184,8 +185,9 @@ test('Gemini : schéma et lecture de la réponse', () => {
   assert.equal(g.additionalProperties, undefined);
   assert.deepEqual(g.propertyOrdering, ['board_visible', 'players', 'warnings']);
   const pl = g.properties.players.items;
-  assert.equal(pl.properties.routes.items.type, 'STRING');
-  assert.equal(pl.properties.routes.items.enum.length, 90);
+  assert.equal(pl.properties.routes.items.type, 'OBJECT');
+  assert.equal(pl.properties.routes.items.properties.route.enum.length, 90);
+  assert.equal(pl.properties.routes.items.properties.cars_seen.type, 'INTEGER');
   assert.deepEqual(pl.properties.color.enum, ['red', 'green']);
   assert.deepEqual(pl.required, ['color', 'routes', 'stations']);
   const json = { board_visible: true, players: [], warnings: [] };
@@ -215,6 +217,41 @@ test('Aventuriers : plusieurs photos, doublons retirés', () => {
   assert.equal(vert.stations, 2); // Wien compté une fois
   assert.match(buildPrompt(['vert'], 3), /These 3 photos show the SAME board/);
   assert.doesNotMatch(buildPrompt(['vert']), /SAME board/);
+});
+
+test('Aventuriers : routes sans wagons écartées et vérification route par route', () => {
+  const result = {
+    board_visible: true,
+    warnings: [],
+    players: [
+      { color: 'blue', stations: [], routes: [
+        { route: 'Brest – Paris (3)', cars_seen: 3, certain: true },
+        { route: 'Dieppe – London (2)', cars_seen: 0, certain: false }, // cases imprimées en bleu, vides
+        { route: 'Paris – Zürich (3)', cars_seen: 3, certain: false },
+        { route: 'Marseille – Paris (4)', cars_seen: 4, certain: true },
+      ] },
+      { color: 'green', stations: [], routes: [{ route: 'Roma – Venezia (2)', cars_seen: 2, certain: true }] },
+    ],
+  };
+  const agg = aggregateRoutes(result, ['bleu', 'vert']);
+  assert.deepEqual(agg[0].empty, ['Dieppe – London (2)']);
+  assert.ok(!agg[0].list.includes('Dieppe – London (2)'));
+  assert.deepEqual(agg[0].doubt, ['Paris – Zürich (3)']);
+  const prompt = buildVerifyPrompt(agg, ['bleu', 'vert']);
+  assert.match(prompt, /- blue: Marseille – Paris \(4\)/);
+  assert.match(prompt, /- green: Roma – Venezia \(2\)/);
+  assert.deepEqual(buildVerifySchema(['bleu', 'vert']).properties.checks.items.properties.verdict.enum, ['yes', 'no', 'unclear']);
+  applyVerification(agg, ['bleu', 'vert'], { checks: [
+    { color: 'blue', route: 'Brest – Paris (3)', verdict: 'yes' },
+    { color: 'blue', route: 'Marseille – Paris (4)', verdict: 'no' },
+    { color: 'blue', route: 'Paris – Zürich (3)', verdict: 'yes' },
+    { color: 'green', route: 'Roma – Venezia (2)', verdict: 'unclear' },
+  ] });
+  assert.deepEqual(agg[0].removed, ['Marseille – Paris (4)']);
+  assert.deepEqual([...agg[0].list].sort(), ['Brest – Paris (3)', 'Paris – Zürich (3)']);
+  assert.equal(agg[0].wagons, 6);
+  assert.deepEqual(agg[0].doubt, ['Paris – Zürich (3)']); // reste à vérifier : l'IA hésitait au premier passage
+  assert.deepEqual(agg[1].doubt, ['Roma – Venezia (2)']);
 });
 
 // ---- Plus long chemin et ordre des routes ----
