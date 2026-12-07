@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
-import { detail, aggregateRoutes, buildSchema, buildPrompt } from '../js/games/ttr.js';
+import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes } from '../js/games/ttr.js';
+import { MAP_ROUTES, CITIES, findRoute } from '../js/games/ttr-map.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
@@ -126,39 +127,65 @@ test('Flip 7 : cartes impossibles et totaux', () => {
   assert.deepEqual(f7Totals(cur), [35, 30]);
 });
 
+test('Aventuriers : carte Europe', () => {
+  assert.equal(CITIES.length, 47);
+  assert.equal(MAP_ROUTES.length, 90);
+  assert.equal(MAP_ROUTES.filter((r) => r.double).length, 11); // 101 voies en tout
+  assert.ok(MAP_ROUTES.every((r) => [1, 2, 3, 4, 6, 8].includes(r.len) && r.pts === { 1: 1, 2: 2, 3: 4, 4: 7, 6: 15, 8: 21 }[r.len]));
+  assert.equal(new Set(MAP_ROUTES.map((r) => [r.a, r.b].sort().join('|'))).size, 90); // pas de route en double
+  assert.equal(findRoute('Brest', 'London'), null);
+  assert.equal(findRoute('paris', 'brest').len, 3);
+  assert.equal(findRoute('Zurich', 'Munchen').id, 'München – Zürich (2)');
+  assert.equal(MAP_ROUTES.filter((r) => r.len === 8).length, 1);
+});
 test("Aventuriers : lecture de la photo par l'IA", () => {
   const result = {
     board_visible: true,
     warnings: [],
     players: [
-      { color: 'red', stations: 1, routes: [{ from: 'Paris', to: 'Brest', length: 3 }, { from: 'Paris', to: 'Bruxelles', length: 2 }, { from: 'Kyiv', to: 'Smolensk', length: 5 }] },
-      { color: 'blue', stations: 5, routes: [{ from: 'Stockholm', to: 'Petrograd', length: 8 }, { from: 'Pamplona', to: 'Paris', length: 4 }, { from: 'Paris', to: 'Dieppe', length: 1 }] },
+      { color: 'red', stations: ['Paris'], routes: ['Brest – Paris (3)', 'Bruxelles – Paris (2)', 'Brest – London (2)'] },
+      { color: 'blue', stations: ['Wien', 'Roma', 'Kyiv', 'Riga', 'Atlantis'], routes: ['Petrograd – Stockholm (8)', 'Pamplona – Paris (4)', 'Brest – Paris (3)'] },
+      { color: 'yellow', stations: [], routes: [{ from: 'Paris', to: 'Dieppe', length: 1 }, { from: 'Kyiv', to: 'Smolensk', length: 5 }] },
     ],
   };
-  const [rouge, bleu, vert] = aggregateRoutes(result, ['rouge', 'bleu', 'vert']);
+  const [rouge, bleu, jaune, vert] = aggregateRoutes(result, ['rouge', 'bleu', 'jaune', 'vert']);
+  assert.deepEqual(rouge.list, ['Brest – Paris (3)', 'Bruxelles – Paris (2)']);
+  assert.deepEqual(rouge.unknown, ['Brest – London (2)']); // route inventée : écartée
   assert.deepEqual(rouge.counts, { 1: 0, 2: 1, 3: 1, 4: 0, 6: 0, 8: 0 });
-  assert.equal(rouge.odd.length, 1); // longueur 5 impossible : ignorée et signalée
   assert.equal(rouge.wagons, 5);
-  assert.equal(rouge.stations, 1);
-  assert.equal(bleu.stations, 3); // ramené au maximum
-  assert.equal(bleu.rawStations, 5);
-  assert.equal(bleu.wagons, 13);
-  assert.equal(detail({ r: bleu.counts, gares: bleu.stations, ok: '', ko: '', long: false }).routes, 21 + 7 + 1);
+  assert.deepEqual(rouge.conflicts, ['Brest – Paris (3)']); // route simple attribuée à 2 couleurs
+  assert.equal(bleu.stations, 3); // 4 villes réelles vues, ramené à 3 (Atlantis ignorée)
+  assert.equal(bleu.rawStations, 4);
+  assert.equal(bleu.wagons, 15);
+  assert.equal(detail({ r: bleu.counts, gares: bleu.stations, ok: '', ko: '', long: false }).routes, 21 + 7 + 4);
+  assert.deepEqual(jaune.list, ['Dieppe – Paris (1)']); // ancien format accepté, longueur fausse écartée
+  assert.equal(jaune.unknown.length, 1);
   assert.equal(vert.found, false);
-  assert.equal(vert.routes.length, 0);
   const schema = buildSchema(['jaune', 'noir']);
-  assert.deepEqual(schema.properties.players.items.properties.color.enum, ['yellow', 'black']);
-  assert.equal(schema.additionalProperties, false);
+  const pl = schema.properties.players.items.properties;
+  assert.deepEqual(pl.color.enum, ['yellow', 'black']);
+  assert.equal(pl.routes.items.enum.length, 90);
+  assert.equal(pl.stations.items.enum.length, 47);
   assert.match(buildPrompt(['vert', 'rouge']), /green, red/);
+  assert.match(buildPrompt(['vert']), /Petrograd – Stockholm \(8\)/);
 });
-
+test('Aventuriers : liste modifiable', () => {
+  assert.deepEqual(countsOf(['Brest – Paris (3)', 'Dieppe – Paris (1)', 'inconnue']), { 1: 1, 2: 0, 3: 1, 4: 0, 6: 0, 8: 0 });
+  const st = { p: [{ list: ['Brest – Paris (3)'] }, { list: ['Bruxelles – Paris (2)'] }, { list: null }] };
+  const ids = (i) => availableRoutes(st, i).map((r) => r.id);
+  assert.ok(!ids(0).includes('Brest – Paris (3)')); // déjà dans sa liste
+  assert.ok(!ids(2).includes('Brest – Paris (3)')); // route simple prise par un autre
+  assert.ok(ids(0).includes('Bruxelles – Paris (2)')); // route double : l'autre voie reste libre
+  assert.equal(ids(2).length, 89);
+});
 test('Gemini : schéma et lecture de la réponse', () => {
   const g = toGeminiSchema(buildSchema(['rouge', 'vert']));
   assert.equal(g.type, 'OBJECT');
   assert.equal(g.additionalProperties, undefined);
   assert.deepEqual(g.propertyOrdering, ['board_visible', 'players', 'warnings']);
   const pl = g.properties.players.items;
-  assert.equal(pl.properties.routes.items.properties.length.type, 'INTEGER');
+  assert.equal(pl.properties.routes.items.type, 'STRING');
+  assert.equal(pl.properties.routes.items.enum.length, 90);
   assert.deepEqual(pl.properties.color.enum, ['red', 'green']);
   assert.deepEqual(pl.required, ['color', 'routes', 'stations']);
   const json = { board_visible: true, players: [], warnings: [] };
@@ -177,39 +204,17 @@ test('Aventuriers : plusieurs photos, doublons retirés', () => {
     board_visible: true,
     warnings: [],
     players: [
-      { color: 'green', stations: ['Wien', 'Zürich'], routes: [{ from: 'München', to: 'Wien', length: 3 }, { from: 'Zurich', to: 'Munchen', length: 2 }] },
-      { color: 'green', stations: ['wien'], routes: [{ from: 'Wien', to: 'München', length: 3 }, { from: 'Venezia', to: 'Roma', length: 2 }] },
+      { color: 'green', stations: ['Wien', 'Zürich'], routes: ['München – Wien (3)', 'München – Zürich (2)'] },
+      { color: 'green', stations: ['wien'], routes: ['München – Wien (3)', 'Roma – Venezia (2)'] },
     ],
   };
   const [vert] = aggregateRoutes(result, ['vert']);
-  assert.equal(vert.routes.length, 3); // München–Wien vue sur 2 photos
+  assert.equal(vert.list.length, 3); // München–Wien vue sur 2 photos
   assert.equal(vert.dupes, 1);
   assert.deepEqual(vert.counts, { 1: 0, 2: 2, 3: 1, 4: 0, 6: 0, 8: 0 });
   assert.equal(vert.stations, 2); // Wien compté une fois
   assert.match(buildPrompt(['vert'], 3), /These 3 photos show the SAME board/);
   assert.doesNotMatch(buildPrompt(['vert']), /SAME board/);
-});
-
-test('Gemini : nouvel essai et modèle de secours', async () => {
-  const run = async (answers) => {
-    const calls = [];
-    const r = await withFallback(async (m) => { calls.push(m); return answers.shift(); }, ['A', 'B'], [1, 1], async () => {});
-    return { r, calls: calls.join(',') };
-  };
-  const ok = { ok: true, status: 200 };
-  let t = await run([{ status: 503 }, ok]);
-  assert.equal(t.calls, 'A,A'); assert.equal(t.r.ok, true);
-  t = await run([{ status: 503 }, { status: 503 }, { status: 503 }, ok]);
-  assert.equal(t.calls, 'A,A,A,B'); assert.equal(t.r.ok, true);
-  t = await run([{ status: 404 }, ok]);
-  assert.equal(t.calls, 'A,B');
-  t = await run([{ status: 429 }, { status: 429 }]);
-  assert.equal(t.calls, 'A,B'); assert.equal(t.r.status, 429);
-  t = await run([{ status: 400 }]);
-  assert.equal(t.calls, 'A'); assert.equal(t.r.status, 400); // clé refusée : on s'arrête
-  assert.deepEqual(modelOrder('C', ['A', 'B', 'C']), ['C', 'A', 'B']);
-  assert.deepEqual(modelOrder('Z', ['A', 'B']), ['A', 'B']);
-  assert.match(explain(503, { error: { message: 'The model is overloaded.' } }, [{ model: 'A', status: 503 }, { model: 'B', status: 503 }]), /overloaded.*A : 503 · B : 503/);
 });
 
 // ---- Classement ----

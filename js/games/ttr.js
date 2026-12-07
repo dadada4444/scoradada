@@ -4,6 +4,7 @@ import { data, save } from '../store.js';
 import { esc, stepper, bump, avatar, confirmBox, alertBox, showModal } from '../ui.js';
 import { scoreboard, finishGame } from './common.js';
 import { getKey } from '../ai.js';
+import { MAP_ROUTES, ROUTE_BY_ID, CITIES, findRoute, normCity } from './ttr-map.js';
 
 /** [longueur de la route, points] */
 export const ROUTES = [
@@ -29,7 +30,18 @@ export const TTR_COLORS = [
 ];
 const colorOf = (id) => TTR_COLORS.find((c) => c.id === id);
 
-const blankPlayer = () => ({ r: { 1: 0, 2: 0, 3: 0, 4: 0, 6: 0, 8: 0 }, gares: 0, ok: '', ko: '', long: false, rest: '' });
+const blankPlayer = () => ({ r: { 1: 0, 2: 0, 3: 0, 4: 0, 6: 0, 8: 0 }, gares: 0, ok: '', ko: '', long: false, rest: '', list: null });
+
+/** Comptage par longueur à partir d'une liste de routes (identifiants de la carte) */
+export function countsOf(list) {
+  const counts = Object.fromEntries(ROUTES.map(([len]) => [len, 0]));
+  (list || []).forEach((id) => {
+    const r = ROUTE_BY_ID.get(id);
+    if (r) counts[r.len]++;
+  });
+  return counts;
+}
+const sortRoutes = (list) => [...list].sort((x, y) => x.localeCompare(y, 'fr'));
 
 const num = (v) => Math.max(0, Math.trunc(Number(v)) || 0);
 
@@ -53,21 +65,23 @@ export function buildPrompt(colorIds, photos = 1) {
 Combine them into ONE answer: report each claimed route only once and each station only once, even if it is visible in several photos.`
       : 'This photo shows the board game "Ticket to Ride: Europe" at the end of a game.';
   return `${intro}
-Players' plastic train cars sit on routes between cities. Each route is a row of 1, 2, 3, 4, 6 or 8 rectangular spaces (no other lengths exist on this map).
-
-Players in this game use these plastic colours: ${cols}.
+Players' plastic train cars sit on routes between cities. Players in this game use these plastic colours: ${cols}.
 
 For EACH of these colours:
-- list every route covered by that colour's train cars: the two city names as printed on the map, and the route length (number of spaces = number of cars on it);
-- list the cities where a station of that colour stands (stations are small plastic houses placed on a city).
+- list every route fully covered by that colour's train cars, using ONLY route names from the official list below (format "City A – City B (length)"; the length is the number of spaces, i.e. of cars on the route);
+- list the cities where a station of that colour stands (stations are small plastic houses placed on a city), using only city names from the map.
+
+Official list of ALL routes of the Europe map (no other route exists; two cities that are not linked in this list are NOT connected):
+${MAP_ROUTES.map((r) => `- ${r.id}${r.double ? ' [double route: two parallel tracks]' : ''}`).join('\n')}
 
 Be careful:
+- Check that the two cities are really the two ends of the cars you see, and that the number of cars matches the length.
 - Do not confuse the colour printed on the empty route spaces of the map with the colour of the plastic cars placed on them.
-- Double routes (two parallel routes between the same cities) are separate routes; report each one claimed.
+- On a double route, each track can belong to a different player.
 - Tunnels and ferries count like any other route.
 - A player has at most ${WAGONS} cars and ${STATIONS} stations.
 - Report a colour with an empty route list if you see none of its cars.
-- If part of the board is missing from the photo(s), cut off, blurry, in shadow or hidden, or if two colours are hard to tell apart, say so in "warnings".
+- If you are unsure about a route, if part of the board is missing from the photo(s), cut off, blurry, in shadow or hidden, or if two colours are hard to tell apart, say so in "warnings".
 - Write the warnings in short French sentences.`;
 }
 
@@ -88,16 +102,8 @@ export function buildSchema(colorIds) {
           required: ['color', 'routes', 'stations'],
           properties: {
             color: { type: 'string', enum: enums },
-            routes: {
-              type: 'array',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: ['from', 'to', 'length'],
-                properties: { from: { type: 'string' }, to: { type: 'string' }, length: { type: 'integer' } },
-              },
-            },
-            stations: { type: 'array', items: { type: 'string' }, description: 'names of the cities where a station of this colour stands' },
+            routes: { type: 'array', items: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) }, description: 'routes covered by this colour' },
+            stations: { type: 'array', items: { type: 'string', enum: CITIES }, description: 'cities where a station of this colour stands' },
           },
         },
       },
@@ -106,44 +112,49 @@ export function buildSchema(colorIds) {
   };
 }
 
-/** Nom de ville normalisé (minuscules, sans accents ni espaces superflus) pour repérer les doublons */
-const norm = (v) =>
-  String(v ?? '')
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
+/** Retrouve la route de la carte correspondant à ce que l'IA a répondu (identifiant, ou ancien format {from, to}) */
+function toRoute(x) {
+  if (typeof x === 'string') return ROUTE_BY_ID.get(x) || null;
+  if (x && typeof x === 'object') {
+    const r = findRoute(x.from, x.to);
+    return r && (!x.length || x.length === r.len) ? r : null;
+  }
+  return null;
+}
 
-/** Transforme la réponse de l'IA en comptages par joueur (colors[i] = couleur du joueur i) */
+/** Transforme la réponse de l'IA en listes de routes par joueur (colors[i] = couleur du joueur i).
+ *  Toute route qui n'existe pas sur la carte Europe est écartée (et signalée). */
 export function aggregateRoutes(result, colors) {
-  const lengths = ROUTES.map(([len]) => len);
-  return colors.map((id) => {
+  const out = colors.map((id) => {
     const en = colorOf(id)?.en;
     const entries = (result.players || []).filter((x) => x.color === en);
-    // Une même route peut apparaître sur plusieurs photos : on ne la compte qu'une fois
-    // (un joueur ne peut pas prendre les deux voies d'une route double, donc pas de faux doublon).
-    const seen = new Set();
     const all = entries.flatMap((x) => x.routes || []);
-    const routes = all.filter((rt) => {
-      const k = `${[norm(rt.from), norm(rt.to)].sort().join('|')}|${rt.length}`;
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
+    const list = [];
+    const unknown = [];
+    let dupes = 0;
+    all.forEach((x) => {
+      const r = toRoute(x);
+      if (!r) unknown.push(typeof x === 'string' ? x : `${x?.from} – ${x?.to}`);
+      else if (list.includes(r.id)) dupes++; // vue sur plusieurs photos
+      else list.push(r.id);
     });
-    const dupes = all.length - routes.length;
-    const counts = Object.fromEntries(lengths.map((len) => [len, 0]));
-    const odd = [];
-    routes.forEach((rt) => {
-      if (lengths.includes(rt.length)) counts[rt.length]++;
-      else odd.push(rt);
-    });
+    const counts = countsOf(list);
+    const cityNames = new Set(CITIES.map(normCity));
     const stationList = entries.flatMap((x) => (Array.isArray(x.stations) ? x.stations : []));
     const stations =
-      new Set(stationList.map(norm)).size + entries.reduce((s, x) => s + (Array.isArray(x.stations) ? 0 : Number(x.stations) || 0), 0);
-    const wagons = lengths.reduce((s, len) => s + counts[len] * len, 0);
-    return { found: entries.length > 0, routes, dupes, counts, odd, stations: Math.min(STATIONS, Math.max(0, stations)), rawStations: stations, wagons };
+      new Set(stationList.map(normCity).filter((c) => cityNames.has(c))).size +
+      entries.reduce((s, x) => s + (Array.isArray(x.stations) ? 0 : Number(x.stations) || 0), 0);
+    const wagons = ROUTES.reduce((s, [len]) => s + counts[len] * len, 0);
+    return { found: entries.length > 0, list: sortRoutes(list), routes: list, unknown, dupes, counts, stations: Math.min(STATIONS, Math.max(0, stations)), rawStations: stations, wagons, conflicts: [] };
   });
+  // Une route simple ne peut appartenir qu'à un seul joueur
+  out.forEach((a, i) =>
+    a.list.forEach((id) => {
+      if (ROUTE_BY_ID.get(id).double) return;
+      if (out.some((b, j) => j !== i && b.list.includes(id))) a.conflicts.push(id);
+    }),
+  );
+  return out;
 }
 
 // ---------- Affichage ----------
@@ -224,6 +235,54 @@ function photoPanel(cur) {
   </section>`;
 }
 
+function stepperHtml(p) {
+  return `<ul class="rows">${ROUTES.map(
+    ([len, pts]) => `<li class="row-item">
+      <span>Routes de <strong>${len}</strong> wagon${len > 1 ? 's' : ''} <span class="muted small">(${pts} pt${pts > 1 ? 's' : ''})</span></span>
+      ${stepper({ act: 'tt-route', value: p.r[len], max: Math.floor(WAGONS / len), label: `routes de ${len} wagons`, attrs: `data-len="${len}"` })}
+    </li>`,
+  ).join('')}</ul>
+  <button type="button" class="link" data-act="tt-list-on">📝 Saisir route par route (liste)</button>`;
+}
+
+/** Routes qu'un joueur peut encore ajouter : pas déjà dans sa liste, et pas une route simple déjà prise par un autre */
+export function availableRoutes(st, i) {
+  const mine = st.p[i].list || [];
+  const others = st.p.flatMap((q, j) => (j !== i && Array.isArray(q.list) ? q.list : []));
+  return MAP_ROUTES.filter((r) => !mine.includes(r.id) && (r.double || !others.includes(r.id)));
+}
+
+function routeListHtml(st, i) {
+  const p = st.p[i];
+  const free = availableRoutes(st, i);
+  const options = CITIES.map((city) => {
+    const opts = free
+      .filter((r) => r.a === city || r.b === city)
+      .map((r) => {
+        const other = r.a === city ? r.b : r.a;
+        return `<option value="${esc(r.id)}">${esc(city)} → ${esc(other)} · ${r.len} wagon${r.len > 1 ? 's' : ''} · ${r.pts} pt${r.pts > 1 ? 's' : ''}</option>`;
+      })
+      .join('');
+    return opts ? `<optgroup label="${esc(city)}">${opts}</optgroup>` : '';
+  }).join('');
+  const items = p.list
+    .map((id) => {
+      const r = ROUTE_BY_ID.get(id);
+      if (!r) return '';
+      return `<li class="row-item route-item"><span>${esc(r.a)} – ${esc(r.b)} <span class="muted small">${r.len} wagon${r.len > 1 ? 's' : ''}</span></span>
+        <span class="route-pts"><strong>${r.pts} pt${r.pts > 1 ? 's' : ''}</strong>
+        <button type="button" class="icon-btn danger" data-act="tt-route-del" data-id="${esc(id)}" aria-label="Retirer ${esc(r.a)} – ${esc(r.b)}">✕</button></span></li>`;
+    })
+    .join('');
+  return `${p.ai ? '<p class="muted small">🤖 Liste pré-remplie par l\'IA : compare-la au plateau, retire ✕ les routes en trop et ajoute celles qui manquent.</p>' : ''}
+    <ul class="rows route-list">${items || '<li class="row-item muted small">Aucune route pour l\'instant.</li>'}</ul>
+    <label class="sr-only" for="tt-add">Ajouter une route</label>
+    <select id="tt-add" class="route-add" data-change="tt-route-add">
+      <option value="">➕ Ajouter une route… (choisis la ville de départ)</option>${options}
+    </select>
+    <button type="button" class="link" data-act="tt-list-off">🔢 Revenir à la saisie par longueur</button>`;
+}
+
 function render(cur) {
   const st = cur.state;
   if (!st.colors) st.colors = cur.players.map(() => null);
@@ -251,10 +310,6 @@ function render(cur) {
         ? `<p class="check ok">✅ ${d.wagons} wagons posés, cohérent avec les ${num(rest)} restants → <strong>${d.routes} pts</strong></p>`
         : `<p class="check bad">⚠️ Routes saisies : ${d.wagons} wagons, mais ${num(rest)} restants ⇒ ${expected} posés. Écart de ${Math.abs(d.wagons - expected)} : vérifie les routes.</p>`;
 
-  const aiInfo = p.ai
-    ? `<details class="ai-found"><summary>🤖 ${p.ai.routes.length} route${p.ai.routes.length > 1 ? 's' : ''} détectée${p.ai.routes.length > 1 ? 's' : ''} sur la photo — à vérifier</summary>
-        <ul class="small">${p.ai.routes.map((rt) => `<li>${esc(rt.from)} – ${esc(rt.to)} : <strong>${esc(rt.length)}</strong></li>`).join('') || '<li>Aucune</li>'}</ul></details>`
-    : '';
 
   return `<section class="panel game-head">
       <div class="game-title"><span class="emoji" aria-hidden="true">🚂</span>
@@ -265,15 +320,9 @@ function render(cur) {
     ${tabs}
     <section class="panel" id="tt-card">
       <h3 class="with-avatar">${avatar(name)} ${esc(name)} ${col ? `<span class="muted small">${swatch(col, 'mini')}${col.label}</span>` : ''}</h3>
-      ${aiInfo}
 
       <h4>🛤️ Routes posées</h4>
-      <ul class="rows">${ROUTES.map(
-        ([len, pts]) => `<li class="row-item">
-          <span>Routes de <strong>${len}</strong> wagon${len > 1 ? 's' : ''} <span class="muted small">(${pts} pt${pts > 1 ? 's' : ''})</span></span>
-          ${stepper({ act: 'tt-route', value: p.r[len], max: Math.floor(WAGONS / len), label: `routes de ${len} wagons`, attrs: `data-len="${len}"` })}
-        </li>`,
-      ).join('')}</ul>
+      ${Array.isArray(p.list) ? routeListHtml(st, sel) : stepperHtml(p)}
       <div class="row-item"><label for="tt-rest">Wagons qui lui restent <span class="muted small">(vérification)</span></label>
         <input id="tt-rest" class="num" type="number" inputmode="numeric" min="0" max="${WAGONS}" placeholder="?" data-input="tt-rest" value="${esc(p.rest ?? '')}">
       </div>
@@ -318,7 +367,8 @@ export function summaryHtml(players, colors, agg, result) {
       const warn = [
         !a.found ? 'aucun wagon trouvé' : '',
         a.wagons > WAGONS ? `${a.wagons} wagons, c'est plus que ${WAGONS} !` : '',
-        a.odd.length ? `${a.odd.length} route(s) de longueur impossible ignorée(s)` : '',
+        a.unknown.length ? `${a.unknown.length} route(s) inexistante(s) sur la carte ignorée(s) : ${a.unknown.join(', ')}` : '',
+        a.conflicts.length ? `aussi attribuée(s) à un autre joueur : ${a.conflicts.join(', ')}` : '',
         a.dupes ? `${a.dupes} route(s) vue(s) sur plusieurs photos, comptée(s) une fois` : '',
         a.rawStations > STATIONS ? `${a.rawStations} gares vues, ramené à ${STATIONS}` : '',
       ].filter(Boolean);
@@ -331,7 +381,7 @@ export function summaryHtml(players, colors, agg, result) {
   const warnings = [...(result.board_visible ? [] : ["Le plateau n'est pas entièrement visible sur la ou les photos."]), ...(result.warnings || [])];
   return `<ul class="rows">${rows}</ul>
     ${warnings.length ? `<p class="check bad small">${warnings.map(esc).join('<br>')}</p>` : ''}
-    <p class="muted small">Les routes et gares de chaque joueur seront remplacées. Vérifie ensuite chaque joueur (la liste des routes détectées est affichée), puis saisis les missions.</p>`;
+    <p class="muted small">Les routes et gares de chaque joueur seront remplacées. Vérifie ensuite la liste des routes de chaque joueur (✕ pour retirer, ➕ pour ajouter), puis saisis les missions.</p>`;
 }
 
 const actions = {
@@ -346,6 +396,34 @@ const actions = {
     const p = player();
     const len = Number(el.dataset.len);
     p.r[len] = bump(el, p.r[len], 0, Math.floor(WAGONS / len));
+    save();
+  },
+  async 'tt-list-on'() {
+    const p = player();
+    const has = ROUTES.some(([len]) => p.r[len]);
+    if (has && !(await confirmBox('Passer à la saisie route par route ? Les compteurs actuels seront remis à zéro : tu ajouteras chaque route depuis la liste.', { ok: 'Oui' }))) return;
+    p.list = [];
+    p.r = countsOf(p.list);
+    save();
+  },
+  'tt-list-off'() {
+    const p = player();
+    p.list = null; // on garde les compteurs tels quels
+    save();
+  },
+  'tt-route-add'(el) {
+    const p = player();
+    const id = el.value;
+    if (!id || !ROUTE_BY_ID.has(id) || !Array.isArray(p.list) || p.list.includes(id)) return;
+    p.list = sortRoutes([...p.list, id]);
+    p.r = countsOf(p.list);
+    save();
+  },
+  'tt-route-del'(el) {
+    const p = player();
+    if (!Array.isArray(p.list)) return;
+    p.list = p.list.filter((id) => id !== el.dataset.id);
+    p.r = countsOf(p.list);
     save();
   },
   'tt-gares'(el) {
@@ -434,9 +512,10 @@ const actions = {
     if (!ok) return;
     agg.forEach((a, i) => {
       const p = c.state.p[i];
-      p.r = { ...a.counts };
+      p.list = [...a.list];
+      p.r = countsOf(p.list);
       p.gares = a.stations;
-      p.ai = { routes: a.routes, at: new Date().toISOString() };
+      p.ai = { at: new Date().toISOString() };
     });
     shots = [];
     c.state.sel = 0;

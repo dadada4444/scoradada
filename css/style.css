@@ -654,3 +654,21 @@ input.text {
 
 .modal-actions { flex-wrap: wrap; }
 .modal-actions .btn { flex: 1 1 40%; }
+
+/* ---------- Aventuriers du Rail : liste des routes ---------- */
+.route-list { margin-top: 4px; }
+.route-item { gap: 8px; }
+.route-pts { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.route-pts .icon-btn { width: 34px; height: 34px; }
+.route-add {
+  width: 100%;
+  margin-top: 10px;
+  font: inherit;
+  font-weight: 600;
+  padding: 12px;
+  border: 2px dashed var(--line);
+  border-radius: 12px;
+  background: var(--soft);
+  color: var(--ink);
+}
+#tt-card .link { display: block; margin: 10px auto 0; }
