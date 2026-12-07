@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
-import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount, buildVerifyPrompt, buildVerifySchema, applyVerification } from '../js/games/ttr.js';
+import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount, buildVerifyPrompt, buildVerifySchema, applyVerification, buildTilePrompt, mergeTileResults } from '../js/games/ttr.js';
 import { MAP_ROUTES, CITIES, findRoute, longestPath, chainOrder } from '../js/games/ttr-map.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
-import { toGeminiSchema, readResponse, explain, withFallback, modelOrder } from '../js/ai.js';
+import { toGeminiSchema, readResponse, explain, withFallback, modelOrder, tileGrid, tileRects, mapLimit } from '../js/ai.js';
 
 let ok = 0;
 const pending = [];
@@ -248,6 +248,50 @@ test('Aventuriers : vérification neutre et wagons posés', () => {
   assert.deepEqual(dbl[0].doubt, ['Berlin – Warszawa (4)']);
   assert.doesNotMatch(buildPrompt(['bleu', 'vert']), /exactly/);
 });
+
+test('Aventuriers : découpage en zones (zoom)', () => {
+  assert.deepEqual(tileGrid(3000, 2000, 1), [3, 2]);
+  assert.deepEqual(tileGrid(2000, 3000, 1), [2, 3]);
+  assert.deepEqual(tileGrid(3000, 2000, 2), [2, 2]);
+  assert.deepEqual(tileGrid(3000, 2000, 4), [2, 1]);
+  const rects = tileRects(3000, 2000, 3, 2);
+  assert.equal(rects.length, 6);
+  // toute la photo est couverte, et les zones voisines se chevauchent
+  assert.equal(rects[0].x, 0);
+  const last = rects[5];
+  assert.ok(Math.abs(last.x + last.w - 3000) <= 1 && Math.abs(last.y + last.h - 2000) <= 1, JSON.stringify(last));
+  assert.ok(rects[1].x < rects[0].x + rects[0].w);
+  assert.ok(rects[3].y < rects[0].y + rects[0].h);
+  rects.forEach((r) => assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= 3000 && r.y + r.h <= 2000));
+  assert.match(buildTilePrompt(['vert'], 2, 6), /part 2 of 6/);
+  assert.match(buildTilePrompt(['vert'], 2, 6), /Image 2 only/);
+  const merged = mergeTileResults([
+    { players: [{ color: 'green', routes: ['Roma – Venezia (2)'], stations: [] }], warnings: ['a'] },
+    null,
+    { players: [{ color: 'green', routes: ['Roma – Venezia (2)', 'Palermo – Roma (4)'], stations: [] }], warnings: ['a', 'b'] },
+  ]);
+  const [vert] = aggregateRoutes(merged, ['vert']);
+  assert.deepEqual(vert.list, ['Palermo – Roma (4)', 'Roma – Venezia (2)']);
+  assert.deepEqual(merged.warnings, ['a', 'b']);
+});
+pending.push(
+  (async () => {
+    let running = 0;
+    let peak = 0;
+    const outs = await mapLimit([1, 2, 3, 4, 5], 2, async (x) => {
+      running++;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running--;
+      if (x === 3) throw new Error('boom');
+      return x * 10;
+    });
+    assert.equal(peak, 2);
+    assert.deepEqual(outs.map((o) => (o.ok ? o.value : 'err')), [10, 20, 'err', 40, 50]);
+    ok++;
+    console.log('✔ mapLimit : 2 appels à la fois, une erreur n\'arrête pas les autres');
+  })(),
+);
 
 // ---- Plus long chemin et ordre des routes ----
 const R = (a, b) => findRoute(a, b).id;
