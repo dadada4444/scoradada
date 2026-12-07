@@ -6,7 +6,7 @@ import { detail, aggregateRoutes, buildSchema, buildPrompt } from '../js/games/t
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
-import { toGeminiSchema, readResponse, explain, withFallback } from '../js/ai.js';
+import { toGeminiSchema, readResponse, explain, withFallback, modelOrder } from '../js/ai.js';
 
 let ok = 0;
 const pending = [];
@@ -207,6 +207,8 @@ test('Gemini : nouvel essai et modèle de secours', async () => {
   assert.equal(t.calls, 'A,B'); assert.equal(t.r.status, 429);
   t = await run([{ status: 400 }]);
   assert.equal(t.calls, 'A'); assert.equal(t.r.status, 400); // clé refusée : on s'arrête
+  assert.deepEqual(modelOrder('C', ['A', 'B', 'C']), ['C', 'A', 'B']);
+  assert.deepEqual(modelOrder('Z', ['A', 'B']), ['A', 'B']);
   assert.match(explain(503, { error: { message: 'The model is overloaded.' } }, [{ model: 'A', status: 503 }, { model: 'B', status: 503 }]), /overloaded.*A : 503 · B : 503/);
 });
 

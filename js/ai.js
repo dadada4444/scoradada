@@ -6,7 +6,27 @@ import { esc, showModal } from './ui.js';
 const KEY_STORAGE = 'scoradada:gemini-key';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 /** Modèles essayés dans l'ordre (gratuits dans Google AI Studio) : si l'un n'existe plus, on passe au suivant. */
-export const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
+export const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+const MODEL_STORAGE = 'scoradada:gemini-model'; // dernier modèle qui a répondu : essayé en premier la fois suivante
+
+/** Ordre d'essai des modèles : celui qui a marché la dernière fois d'abord */
+export function modelOrder(last = readLastModel(), models = MODELS) {
+  return models.includes(last) ? [last, ...models.filter((m) => m !== last)] : [...models];
+}
+function readLastModel() {
+  try {
+    return localStorage.getItem(MODEL_STORAGE) || '';
+  } catch {
+    return '';
+  }
+}
+function rememberModel(m) {
+  try {
+    localStorage.setItem(MODEL_STORAGE, m);
+  } catch {
+    /* stockage indisponible */
+  }
+}
 const TIMEOUT_MS = 240_000;
 
 // Photo réduite : assez nette pour voir les wagons, assez légère pour l'envoi
@@ -189,8 +209,9 @@ export async function analyseImage({ image, images = image ? [image] : [], promp
     },
   };
 
-  const r = await withFallback((model) => callModel(model, key, payload));
+  const r = await withFallback((model) => callModel(model, key, payload), modelOrder());
   if (!r.ok) throw new Error(explain(r.status, r.body, r.tried));
+  rememberModel(r.tried.at(-1).model);
   return readResponse(r.body);
 }
 
