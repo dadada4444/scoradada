@@ -45,16 +45,21 @@ export function detail(p) {
 // ---------- Analyse de photo ----------
 
 /** Consigne envoyée à l'IA avec la photo */
-export function buildPrompt(colorIds) {
+export function buildPrompt(colorIds, photos = 1) {
   const cols = colorIds.map((id) => colorOf(id).en).join(', ');
-  return `This photo shows the board game "Ticket to Ride: Europe" at the end of a game.
+  const intro =
+    photos > 1
+      ? `These ${photos} photos show the SAME board of the game "Ticket to Ride: Europe" at the end of a game. Each photo shows a part of the board or another angle, and they may overlap.
+Combine them into ONE answer: report each claimed route only once and each station only once, even if it is visible in several photos.`
+      : 'This photo shows the board game "Ticket to Ride: Europe" at the end of a game.';
+  return `${intro}
 Players' plastic train cars sit on routes between cities. Each route is a row of 1, 2, 3, 4, 6 or 8 rectangular spaces (no other lengths exist on this map).
 
 Players in this game use these plastic colours: ${cols}.
 
 For EACH of these colours:
 - list every route covered by that colour's train cars: the two city names as printed on the map, and the route length (number of spaces = number of cars on it);
-- count the stations: small plastic houses of that colour standing on cities.
+- list the cities where a station of that colour stands (stations are small plastic houses placed on a city).
 
 Be careful:
 - Do not confuse the colour printed on the empty route spaces of the map with the colour of the plastic cars placed on them.
@@ -62,7 +67,7 @@ Be careful:
 - Tunnels and ferries count like any other route.
 - A player has at most ${WAGONS} cars and ${STATIONS} stations.
 - Report a colour with an empty route list if you see none of its cars.
-- If part of the board is cut off, blurry, in shadow or hidden, or if two colours are hard to tell apart, say so in "warnings".
+- If part of the board is missing from the photo(s), cut off, blurry, in shadow or hidden, or if two colours are hard to tell apart, say so in "warnings".
 - Write the warnings in short French sentences.`;
 }
 
@@ -74,7 +79,7 @@ export function buildSchema(colorIds) {
     additionalProperties: false,
     required: ['board_visible', 'players', 'warnings'],
     properties: {
-      board_visible: { type: 'boolean', description: 'true if the whole board is visible and readable' },
+      board_visible: { type: 'boolean', description: 'true if the whole board is visible and readable in the photo(s)' },
       players: {
         type: 'array',
         items: {
@@ -92,7 +97,7 @@ export function buildSchema(colorIds) {
                 properties: { from: { type: 'string' }, to: { type: 'string' }, length: { type: 'integer' } },
               },
             },
-            stations: { type: 'integer' },
+            stations: { type: 'array', items: { type: 'string' }, description: 'names of the cities where a station of this colour stands' },
           },
         },
       },
@@ -101,22 +106,43 @@ export function buildSchema(colorIds) {
   };
 }
 
+/** Nom de ville normalisé (minuscules, sans accents ni espaces superflus) pour repérer les doublons */
+const norm = (v) =>
+  String(v ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
 /** Transforme la réponse de l'IA en comptages par joueur (colors[i] = couleur du joueur i) */
 export function aggregateRoutes(result, colors) {
   const lengths = ROUTES.map(([len]) => len);
   return colors.map((id) => {
     const en = colorOf(id)?.en;
     const entries = (result.players || []).filter((x) => x.color === en);
-    const routes = entries.flatMap((x) => x.routes || []);
+    // Une même route peut apparaître sur plusieurs photos : on ne la compte qu'une fois
+    // (un joueur ne peut pas prendre les deux voies d'une route double, donc pas de faux doublon).
+    const seen = new Set();
+    const all = entries.flatMap((x) => x.routes || []);
+    const routes = all.filter((rt) => {
+      const k = `${[norm(rt.from), norm(rt.to)].sort().join('|')}|${rt.length}`;
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+    const dupes = all.length - routes.length;
     const counts = Object.fromEntries(lengths.map((len) => [len, 0]));
     const odd = [];
     routes.forEach((rt) => {
       if (lengths.includes(rt.length)) counts[rt.length]++;
       else odd.push(rt);
     });
-    const stations = entries.reduce((s, x) => s + (Number(x.stations) || 0), 0);
+    const stationList = entries.flatMap((x) => (Array.isArray(x.stations) ? x.stations : []));
+    const stations =
+      new Set(stationList.map(norm)).size + entries.reduce((s, x) => s + (Array.isArray(x.stations) ? 0 : Number(x.stations) || 0), 0);
     const wagons = lengths.reduce((s, len) => s + counts[len] * len, 0);
-    return { found: entries.length > 0, routes, counts, odd, stations: Math.min(STATIONS, Math.max(0, stations)), rawStations: stations, wagons };
+    return { found: entries.length > 0, routes, dupes, counts, odd, stations: Math.min(STATIONS, Math.max(0, stations)), rawStations: stations, wagons };
   });
 }
 
@@ -141,6 +167,20 @@ const swatch = (c, cls = '') => `<span class="swatch ${cls}" style="--sw:${c.hex
 
 const hasKeyHint = () => (getKey() ? ' (enregistrée)' : ' (à configurer)');
 
+/** Photos en attente d'analyse (gardées en mémoire seulement, pas dans la sauvegarde) */
+export const MAX_PHOTOS = 4;
+let shots = [];
+
+function shotsHtml() {
+  if (!shots.length) return '';
+  return `<ul class="shots">${shots
+    .map(
+      (sh, k) => `<li><img src="data:image/jpeg;base64,${sh.data}" alt="Photo ${k + 1}">
+        <button type="button" class="shot-del" data-act="tt-shot-del" data-k="${k}" aria-label="Retirer la photo ${k + 1}">✕</button></li>`,
+    )
+    .join('')}</ul>`;
+}
+
 function photoPanel(cur) {
   const st = cur.state;
   const ready = cur.players.every((_, i) => st.colors[i]);
@@ -155,12 +195,23 @@ function photoPanel(cur) {
     })
     .join('');
   const body = st.photoOpen
-    ? `<p class="muted small">1. Choisis la couleur de chaque joueur. 2. Prends le plateau en photo, en entier, bien de face, sans reflet. 3. Vérifie les routes et gares pré-remplies, puis ajoute les missions.</p>
+    ? `<p class="muted small">1. Choisis la couleur de chaque joueur. 2. Prends le plateau en photo (en une ou plusieurs fois), bien de face, sans reflet. 3. Vérifie les routes et gares pré-remplies, puis ajoute les missions.</p>
       <ul class="rows">${rows}</ul>
       ${
         ready
-          ? `<label class="btn primary block file-btn">📸 Prendre / choisir la photo du plateau
-              <input type="file" accept="image/*" data-change="tt-photo" hidden></label>`
+          ? `${shotsHtml()}
+            ${
+              shots.length < MAX_PHOTOS
+                ? `<label class="btn ${shots.length ? '' : 'primary'} block file-btn">📸 ${shots.length ? 'Ajouter une autre photo' : 'Prendre / choisir une photo du plateau'}
+                    <input type="file" accept="image/*" multiple data-change="tt-photo" hidden></label>`
+                : ''
+            }
+            ${
+              shots.length
+                ? `<button type="button" class="btn primary block" data-act="tt-analyse">🤖 Analyser ${shots.length > 1 ? `les ${shots.length} photos` : 'la photo'}</button>`
+                : ''
+            }
+            <p class="muted small">Grand plateau ou petite photo ? Prends jusqu'à ${MAX_PHOTOS} photos qui se chevauchent un peu (ex. moitié gauche puis moitié droite) : les routes vues deux fois ne sont comptées qu'une fois.</p>`
           : '<p class="check bad">Choisis d\'abord la couleur de chaque joueur.</p>'
       }
       <button type="button" class="link" data-act="tt-key">🔑 Clé IA${hasKeyHint()}</button>`
@@ -268,6 +319,7 @@ export function summaryHtml(players, colors, agg, result) {
         !a.found ? 'aucun wagon trouvé' : '',
         a.wagons > WAGONS ? `${a.wagons} wagons, c'est plus que ${WAGONS} !` : '',
         a.odd.length ? `${a.odd.length} route(s) de longueur impossible ignorée(s)` : '',
+        a.dupes ? `${a.dupes} route(s) vue(s) sur plusieurs photos, comptée(s) une fois` : '',
         a.rawStations > STATIONS ? `${a.rawStations} gares vues, ramené à ${STATIONS}` : '',
       ].filter(Boolean);
       return `<li class="row-item ai-sum"><span>${swatch(col, 'mini')}<strong>${esc(pl.name)}</strong><br>
@@ -276,7 +328,7 @@ export function summaryHtml(players, colors, agg, result) {
         <strong>${pts} pts</strong></li>`;
     })
     .join('');
-  const warnings = [...(result.board_visible ? [] : ["Le plateau n'est pas entièrement visible sur la photo."]), ...(result.warnings || [])];
+  const warnings = [...(result.board_visible ? [] : ["Le plateau n'est pas entièrement visible sur la ou les photos."]), ...(result.warnings || [])];
   return `<ul class="rows">${rows}</ul>
     ${warnings.length ? `<p class="check bad small">${warnings.map(esc).join('<br>')}</p>` : ''}
     <p class="muted small">Les routes et gares de chaque joueur seront remplacées. Vérifie ensuite chaque joueur (la liste des routes détectées est affichée), puis saisis les missions.</p>`;
@@ -333,19 +385,36 @@ const actions = {
     const ai = await import('../ai.js');
     await ai.keyDialog();
   },
-  async 'tt-photo'(el, ctx) {
-    const file = el.files?.[0];
+  async 'tt-photo'(el) {
+    const files = [...(el.files || [])];
     el.value = '';
-    if (!file) return false;
+    if (!files.length) return false;
+    const ai = await import('../ai.js');
+    const room = MAX_PHOTOS - shots.length;
+    const close = ai.busyOverlay('Préparation des photos…');
+    try {
+      for (const file of files.slice(0, room)) shots.push(await ai.photoToBase64(file));
+    } catch {
+      close();
+      await alertBox("Impossible de lire cette image. Essaie avec une photo JPEG ou PNG.", 'Photo illisible');
+      return;
+    }
+    close();
+    if (files.length > room) await alertBox(`${MAX_PHOTOS} photos maximum : les photos en trop n'ont pas été ajoutées.`, 'Trop de photos');
+  },
+  'tt-shot-del'(el) {
+    shots.splice(Number(el.dataset.k), 1);
+  },
+  async 'tt-analyse'(el, ctx) {
+    if (!shots.length) return;
     const ai = await import('../ai.js');
     if (!ai.getKey() && !(await ai.keyDialog())) return;
     const c = cur();
     const colors = c.state.colors;
-    const close = ai.busyOverlay("L'IA compte les wagons…");
+    const close = ai.busyOverlay(shots.length > 1 ? `L'IA compte les wagons sur ${shots.length} photos…` : "L'IA compte les wagons…");
     let result;
     try {
-      const img = await ai.photoToBase64(file);
-      result = await ai.analyseImage({ image: img.data, prompt: buildPrompt(colors), schema: buildSchema(colors) });
+      result = await ai.analyseImage({ images: shots.map((sh) => sh.data), prompt: buildPrompt(colors, shots.length), schema: buildSchema(colors) });
     } catch (err) {
       close();
       await alertBox(esc(err.message), 'Analyse impossible');
@@ -354,7 +423,7 @@ const actions = {
     close();
     const agg = aggregateRoutes(result, colors);
     const ok = await showModal({
-      title: '🤖 Résultat de la photo',
+      title: "🤖 Résultat de l'analyse",
       body: summaryHtml(c.players, colors, agg, result),
       buttons: [
         { label: 'Annuler', value: false },
@@ -369,6 +438,7 @@ const actions = {
       p.gares = a.stations;
       p.ai = { routes: a.routes, at: new Date().toISOString() };
     });
+    shots = [];
     c.state.sel = 0;
     c.state.photoOpen = false;
     save();

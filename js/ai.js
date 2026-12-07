@@ -70,7 +70,7 @@ export async function photoToBase64(file) {
   canvas.height = h;
   canvas.getContext('2d').drawImage(bmp, 0, 0, w, h);
   bmp.close?.();
-  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.88));
+  const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.85));
   const dataUrl = await new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(r.result);
@@ -160,17 +160,23 @@ export function readResponse(body) {
 }
 
 /**
- * Envoie l'image à Gemini et renvoie l'objet JSON conforme au schéma.
+ * Envoie une ou plusieurs images à Gemini et renvoie l'objet JSON conforme au schéma.
  * Lève une Error avec un message en français en cas de problème.
  */
-export async function analyseImage({ image, prompt, schema }) {
+export async function analyseImage({ image, images = image ? [image] : [], prompt, schema }) {
   const key = getKey();
   if (!key) throw new Error('Aucune clé IA enregistrée.');
   const payload = {
     contents: [
       {
         role: 'user',
-        parts: [{ inline_data: { mime_type: 'image/jpeg', data: image } }, { text: prompt }],
+        parts: [
+          ...images.flatMap((data, k) => [
+            ...(images.length > 1 ? [{ text: `Photo ${k + 1} / ${images.length}:` }] : []),
+            { inline_data: { mime_type: 'image/jpeg', data } },
+          ]),
+          { text: prompt },
+        ],
       },
     ],
     generationConfig: {

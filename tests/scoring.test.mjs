@@ -167,6 +167,24 @@ test('Gemini : schéma et lecture de la réponse', () => {
   assert.match(explain(429, {}), /Quota/);
 });
 
+test('Aventuriers : plusieurs photos, doublons retirés', () => {
+  const result = {
+    board_visible: true,
+    warnings: [],
+    players: [
+      { color: 'green', stations: ['Wien', 'Zürich'], routes: [{ from: 'München', to: 'Wien', length: 3 }, { from: 'Zurich', to: 'Munchen', length: 2 }] },
+      { color: 'green', stations: ['wien'], routes: [{ from: 'Wien', to: 'München', length: 3 }, { from: 'Venezia', to: 'Roma', length: 2 }] },
+    ],
+  };
+  const [vert] = aggregateRoutes(result, ['vert']);
+  assert.equal(vert.routes.length, 3); // München–Wien vue sur 2 photos
+  assert.equal(vert.dupes, 1);
+  assert.deepEqual(vert.counts, { 1: 0, 2: 2, 3: 1, 4: 0, 6: 0, 8: 0 });
+  assert.equal(vert.stations, 2); // Wien compté une fois
+  assert.match(buildPrompt(['vert'], 3), /These 3 photos show the SAME board/);
+  assert.doesNotMatch(buildPrompt(['vert']), /SAME board/);
+});
+
 // ---- Classement ----
 test('Classement ex æquo et règle min', () => {
   const players = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];

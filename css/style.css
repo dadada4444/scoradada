@@ -642,3 +642,12 @@ input.text {
 }
 .modal ol { text-align: left; padding-left: 20px; }
 .modal label[for="ai-key"] { display: block; text-align: left; margin-top: 10px; font-weight: 600; }
+
+.shots { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.shots li { position: relative; }
+.shots img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; display: block; border: 2px solid var(--line); }
+.shot-del {
+  position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%;
+  border: 0; background: var(--bad); color: #fff; font-weight: 700; cursor: pointer; line-height: 1;
+}
+.ai-panel .file-btn + .btn, .ai-panel .shots + .btn { margin-top: 10px; }

@@ -19,7 +19,7 @@ Fonctions : gestion des joueurs, tirage au sort du premier donneur puis popup «
 ## 📸 Aventuriers du Rail : compter les routes avec une photo
 
 1. Dans la partie, ouvrir **📸 Compter les routes avec une photo** et choisir la couleur de chaque joueur.
-2. Prendre le plateau en photo : **en entier, bien de face, bonne lumière, sans flash ni reflet**.
+2. Prendre le plateau en photo : **bien de face, bonne lumière, sans flash ni reflet**. Pour plus de netteté, on peut ajouter **jusqu'à 4 photos** qui se chevauchent un peu (ex. moitié gauche puis moitié droite) avant de lancer l'analyse : une route ou une gare vue sur plusieurs photos n'est comptée qu'une fois.
 3. L'IA (Gemini, de Google) liste les routes et les gares de chaque couleur ; l'appli calcule les points et affiche un récapitulatif avec les alertes (route de longueur impossible, plus de 45 wagons, plus de 3 gares…).
 4. **Pré-remplir**, puis vérifier chaque joueur (liste des routes détectées, champ « Wagons qui lui restent ») et saisir les missions et le plus long chemin.
 
