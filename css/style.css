@@ -595,3 +595,50 @@ table.scores { border-collapse: collapse; width: 100%; font-variant-numeric: tab
 .f7-bust[aria-pressed="true"] { background: var(--bad); border-color: var(--bad); }
 .f7-bust-note { font-weight: 700; color: var(--bad); margin: 12px 0; }
 @media (max-width: 360px) { .f7-grid.mods { grid-template-columns: repeat(3, 1fr); } }
+
+/* ---------- Aventuriers du Rail : comptage par photo (IA) ---------- */
+.ai-panel .rows { margin-top: 10px; }
+.ai-panel .link { display: block; margin: 12px auto 0; }
+.colors { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.color-btn {
+  appearance: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid #fff;
+  background: var(--sw);
+  box-shadow: 0 0 0 1px #c9cdd8;
+  cursor: pointer;
+  padding: 0;
+}
+.color-btn[aria-pressed="true"] { box-shadow: 0 0 0 3px var(--ink); transform: scale(1.08); }
+.color-btn:disabled { opacity: 0.18; cursor: not-allowed; }
+.swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--sw);
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  vertical-align: -2px;
+  margin-right: 6px;
+}
+.swatch.mini { width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px; }
+.file-btn { margin-top: 12px; cursor: pointer; text-align: center; }
+.ai-found { background: var(--soft); border-radius: 12px; padding: 8px 12px; margin: 8px 0 4px; }
+.ai-found summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
+.ai-found ul { margin: 8px 0 0; padding-left: 18px; columns: 2; column-gap: 16px; }
+.ai-sum { text-align: left; }
+.bad-text { color: var(--bad); }
+.ai-spin { font-size: 3rem; margin: 0; animation: ai-bob 1.2s ease-in-out infinite; }
+@keyframes ai-bob { 50% { transform: translateY(-8px) rotate(-8deg); } }
+input.text {
+  width: 100%;
+  font: inherit;
+  padding: 10px 12px;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  margin-top: 4px;
+}
+.modal ol { text-align: left; padding-left: 20px; }
+.modal label[for="ai-key"] { display: block; text-align: left; margin-top: 10px; font-weight: 600; }

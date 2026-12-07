@@ -12,9 +12,18 @@ Jeux disponibles :
 | 🃏 **Le Barbu** | 6 manches, le plus petit score gagne : plis (5 pts), cœurs (5 pts), têtes (10 pts), dames (20 pts), roi de cœur (50 pts), manche libre. Les totaux incohérents s'affichent en rouge. Quand 52 n'est pas divisible par le nombre de joueurs, on indique ce qu'il y a dans les cartes écartées. |
 | 🌙 **Tarot** | Règles officielles FFT, 3 à 5 joueurs (appel au roi à 5). Par donne : (25 + écart) × contrat (Petite ×1, Garde ×2, Garde sans ×4, Garde contre ×6), points à faire selon les bouts (56 / 51 / 41 / 36), petit au bout (10 × contrat), poignée (20 / 30 / 40, au camp gagnant), chelem (+400 / +200 / −200). Le preneur marque ×2 (3 j.), ×3 (4 j.), ×2 avec l'appelé ×1 (5 j.) ou ×4 s'il joue seul. Donnes passées, correction de la dernière donne, fin de partie libre. |
 | 7️⃣ **Flip 7** | Par manche : somme des cartes nombre (0 à 12), doublée par le ×2, + modificateurs (+2 à +10), + 15 points pour un Flip 7 (7 cartes nombre différentes) ; 0 point en cas de doublon. Premier à 200 points : la partie s'arrête à la fin de la manche et le plus haut score gagne (manche supplémentaire en cas d'égalité). Vérification des cartes impossibles (ex. deux joueurs avec le +10), correction de la dernière manche. |
-| 🚂 **Les Aventuriers du Rail – Europe** | Routes (1, 2, 3, 4, 6, 8 wagons → 1, 2, 4, 7, 15, 21 pts), gares non utilisées (4 pts chacune), missions réussies / ratées, plus long chemin (+10). |
+| 🚂 **Les Aventuriers du Rail – Europe** | Routes (1, 2, 3, 4, 6, 8 wagons → 1, 2, 4, 7, 15, 21 pts), gares non utilisées (4 pts chacune), missions réussies / ratées, plus long chemin (+10). **Comptage par photo** des routes et des gares (IA), vérification avec les wagons restants. |
 
 Fonctions : gestion des joueurs, tirage au sort du premier donneur puis popup « qui distribue » à chaque manche, partie en cours sauvegardée automatiquement, historique des résultats filtrable par joueur et par jeu, export / import des données.
+
+## 📸 Aventuriers du Rail : compter les routes avec une photo
+
+1. Dans la partie, ouvrir **📸 Compter les routes avec une photo** et choisir la couleur de chaque joueur.
+2. Prendre le plateau en photo : **en entier, bien de face, bonne lumière, sans flash ni reflet**.
+3. L'IA (Claude, d'Anthropic) liste les routes et les gares de chaque couleur ; l'appli calcule les points et affiche un récapitulatif avec les alertes (route de longueur impossible, plus de 45 wagons, plus de 3 gares…).
+4. **Pré-remplir**, puis vérifier chaque joueur (liste des routes détectées, champ « Wagons qui lui restent ») et saisir les missions et le plus long chemin.
+
+**Clé IA** : il faut sa propre clé API Anthropic (console.anthropic.com, avec une limite de dépense). Elle est saisie dans l'appli (🔑 Clé IA) et reste **uniquement sur le téléphone** : jamais dans ce dépôt public, jamais dans l'export des données. La photo (réduite) est envoyée à l'API Anthropic ; il faut une connexion internet. Compter environ 0,10 à 0,30 € par photo.
 
 ## 📱 Installer sur Android
 

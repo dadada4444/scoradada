@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
-import { detail } from '../js/games/ttr.js';
+import { detail, aggregateRoutes, buildSchema, buildPrompt } from '../js/games/ttr.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
@@ -118,6 +118,32 @@ test('Flip 7 : cartes impossibles et totaux', () => {
   assert.match(deckIssues([h({}), h({ nums: [2] })], ['A', 'B'])[0], /A n'a aucune carte/);
   const cur = { players: [{}, {}], state: { rounds: [{ scores: [10, 30] }, { scores: [25, 0] }] } };
   assert.deepEqual(f7Totals(cur), [35, 30]);
+});
+
+test("Aventuriers : lecture de la photo par l'IA", () => {
+  const result = {
+    board_visible: true,
+    warnings: [],
+    players: [
+      { color: 'red', stations: 1, routes: [{ from: 'Paris', to: 'Brest', length: 3 }, { from: 'Paris', to: 'Bruxelles', length: 2 }, { from: 'Kyiv', to: 'Smolensk', length: 5 }] },
+      { color: 'blue', stations: 5, routes: [{ from: 'Stockholm', to: 'Petrograd', length: 8 }, { from: 'Pamplona', to: 'Paris', length: 4 }, { from: 'Paris', to: 'Dieppe', length: 1 }] },
+    ],
+  };
+  const [rouge, bleu, vert] = aggregateRoutes(result, ['rouge', 'bleu', 'vert']);
+  assert.deepEqual(rouge.counts, { 1: 0, 2: 1, 3: 1, 4: 0, 6: 0, 8: 0 });
+  assert.equal(rouge.odd.length, 1); // longueur 5 impossible : ignorée et signalée
+  assert.equal(rouge.wagons, 5);
+  assert.equal(rouge.stations, 1);
+  assert.equal(bleu.stations, 3); // ramené au maximum
+  assert.equal(bleu.rawStations, 5);
+  assert.equal(bleu.wagons, 13);
+  assert.equal(detail({ r: bleu.counts, gares: bleu.stations, ok: '', ko: '', long: false }).routes, 21 + 7 + 1);
+  assert.equal(vert.found, false);
+  assert.equal(vert.routes.length, 0);
+  const schema = buildSchema(['jaune', 'noir']);
+  assert.deepEqual(schema.properties.players.items.properties.color.enum, ['yellow', 'black']);
+  assert.equal(schema.additionalProperties, false);
+  assert.match(buildPrompt(['vert', 'rouge']), /green, red/);
 });
 
 // ---- Classement ----
