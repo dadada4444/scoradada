@@ -651,3 +651,6 @@ input.text {
   border: 0; background: var(--bad); color: #fff; font-weight: 700; cursor: pointer; line-height: 1;
 }
 .ai-panel .file-btn + .btn, .ai-panel .shots + .btn { margin-top: 10px; }
+
+.modal-actions { flex-wrap: wrap; }
+.modal-actions .btn { flex: 1 1 40%; }

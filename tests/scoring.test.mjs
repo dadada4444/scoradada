@@ -207,7 +207,7 @@ test('Gemini : nouvel essai et modèle de secours', async () => {
   assert.equal(t.calls, 'A,B'); assert.equal(t.r.status, 429);
   t = await run([{ status: 400 }]);
   assert.equal(t.calls, 'A'); assert.equal(t.r.status, 400); // clé refusée : on s'arrête
-  assert.match(explain(503, {}), /surchargés/);
+  assert.match(explain(503, { error: { message: 'The model is overloaded.' } }, [{ model: 'A', status: 503 }, { model: 'B', status: 503 }]), /overloaded.*A : 503 · B : 503/);
 });
 
 // ---- Classement ----

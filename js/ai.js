@@ -6,7 +6,7 @@ import { esc, showModal } from './ui.js';
 const KEY_STORAGE = 'scoradada:gemini-key';
 const API = 'https://generativelanguage.googleapis.com/v1beta/models';
 /** Modèles essayés dans l'ordre (gratuits dans Google AI Studio) : si l'un n'existe plus, on passe au suivant. */
-export const MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'];
+export const MODELS = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const TIMEOUT_MS = 240_000;
 
 // Photo réduite : assez nette pour voir les wagons, assez légère pour l'envoi
@@ -46,6 +46,7 @@ export async function keyDialog() {
       <input id="ai-key" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? '•••••••• (déjà enregistrée)' : 'AIza…'}">`,
     buttons: [
       ...(has ? [{ label: 'Oublier la clé', value: 'forget', danger: true }] : []),
+      { label: 'Tester la clé', value: 'test' },
       { label: 'Annuler', value: null },
       { label: 'Enregistrer', value: 'save', primary: true },
     ],
@@ -55,7 +56,8 @@ export async function keyDialog() {
     },
   });
   if (choice === 'forget') setKey('');
-  if (choice === 'save' && input.value.trim()) setKey(input.value.trim());
+  if ((choice === 'save' || choice === 'test') && input.value.trim()) setKey(input.value.trim());
+  if (choice === 'test') await showKeyTest();
   return Boolean(getKey());
 }
 
@@ -107,13 +109,14 @@ export function toGeminiSchema(s) {
 }
 
 /** Message d'erreur lisible pour l'utilisateur, d'après la réponse HTTP de Google */
-export function explain(status, body) {
+export function explain(status, body, tried = []) {
   const msg = body?.error?.message || '';
+  const detail = tried.length > 1 ? ` [${tried.map((t) => `${t.model} : ${t.status}`).join(' · ')}]` : '';
+  if (status >= 500) return `Les serveurs de Google refusent la demande (erreur ${status}${msg ? ` : « ${msg} »` : ''}), même après plusieurs essais et ${tried.length || 1} modèle(s).${detail} Réessaie plus tard, ou touche 🔑 Clé IA → Tester la clé. Tes photos sont gardées.`;
   const reason = JSON.stringify(body?.error?.details || '');
   if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(reason + msg)) return 'Clé API refusée : vérifie-la dans 🔑 Clé IA.';
   if (status === 401 || status === 403) return `Cette clé n'a pas accès à Gemini (${msg || status}). Vérifie-la sur aistudio.google.com.`;
   if (status === 429) return 'Quota gratuit Gemini atteint pour le moment : réessaie dans quelques minutes (ou demain si le quota du jour est épuisé).';
-  if (status >= 500) return `Les serveurs de Google sont surchargés en ce moment (erreur ${status}), même après plusieurs essais. Réessaie dans quelques minutes : tes photos sont gardées.`;
   return `Erreur de l'IA (${status}) : ${msg || 'inconnue'}`;
 }
 
@@ -187,7 +190,7 @@ export async function analyseImage({ image, images = image ? [image] : [], promp
   };
 
   const r = await withFallback((model) => callModel(model, key, payload));
-  if (!r.ok) throw new Error(explain(r.status, r.body));
+  if (!r.ok) throw new Error(explain(r.status, r.body, r.tried));
   return readResponse(r.body);
 }
 
@@ -199,11 +202,14 @@ const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
  * après une courte pause, puis on passe au suivant. Modèle inconnu (404) ou quota de ce
  * modèle épuisé (429) : on passe directement au suivant.
  */
-export async function withFallback(call, models = MODELS, delays = [2000, 5000], wait = sleep) {
+export async function withFallback(call, models = MODELS, delays = [3000], wait = sleep) {
   let r;
+  const tried = [];
   for (const model of models) {
     for (let attempt = 0; ; attempt++) {
       r = await call(model);
+      tried.push({ model, status: r.status, msg: r.body?.error?.message || '' });
+      r.tried = tried;
       if (r.ok) return r;
       if (BUSY.includes(r.status) && attempt < delays.length) {
         await wait(delays[attempt]);
@@ -214,4 +220,34 @@ export async function withFallback(call, models = MODELS, delays = [2000, 5000],
     if (![404, 429, ...BUSY].includes(r.status)) return r; // erreur définitive (clé refusée…) : inutile d'insister
   }
   return r;
+}
+
+/** Petite demande sans photo à chaque modèle, pour savoir si la clé marche et quels modèles répondent */
+export async function testKey(key = getKey(), models = MODELS) {
+  const payload = { contents: [{ role: 'user', parts: [{ text: 'Réponds seulement : OK' }] }] };
+  const out = [];
+  for (const model of models) {
+    try {
+      const r = await callModel(model, key, payload);
+      out.push({ model, ok: r.ok, status: r.status, msg: r.body?.error?.message || '' });
+    } catch (err) {
+      out.push({ model, ok: false, status: 0, msg: err.message });
+    }
+  }
+  return out;
+}
+
+async function showKeyTest() {
+  if (!getKey()) return;
+  const close = busyOverlay('Test de la clé…');
+  const res = await testKey();
+  close();
+  const anyOk = res.some((x) => x.ok);
+  await showModal({
+    title: anyOk ? '✅ La clé fonctionne' : '❌ Aucun modèle ne répond',
+    body: `<ul class="rows small" style="text-align:left">${res
+      .map((x) => `<li class="row-item"><span>${x.ok ? '✅' : '❌'} ${esc(x.model)}</span><span class="muted">${x.ok ? 'OK' : esc(`${x.status || ''} ${x.msg}`.trim().slice(0, 140))}</span></li>`)
+      .join('')}</ul>
+      <p class="muted small">${anyOk ? "Si l'analyse des photos échoue alors que ce test passe, le problème vient des photos (trop lourdes ?) : essaie avec une seule photo." : "Fais une capture d'écran de ce message pour qu'on puisse comprendre le problème."}</p>`,
+  });
 }
