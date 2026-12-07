@@ -130,3 +130,95 @@ export const findRoute = (a, b) => BY_CITIES.get([normCity(a), normCity(b)].sort
 
 /** Routes partant d'une ville */
 export const routesOf = (city) => MAP_ROUTES.filter((r) => r.a === city || r.b === city);
+
+// ---------- Réseau d'un joueur ----------
+
+function graphOf(ids) {
+  const edges = ids.map((id) => ROUTE_BY_ID.get(id)).filter(Boolean);
+  const adj = new Map();
+  edges.forEach((r, k) => {
+    [r.a, r.b].forEach((c) => {
+      if (!adj.has(c)) adj.set(c, []);
+      adj.get(c).push(k);
+    });
+  });
+  const other = (k, city) => (edges[k].a === city ? edges[k].b : edges[k].a);
+  return { edges, adj, other };
+}
+
+/**
+ * Plus long chemin continu (règle du jeu : on ne repasse pas deux fois par la même route,
+ * mais on peut repasser par une ville). Renvoie { len (en wagons), cities: [...], edges: [indices] }.
+ */
+export function longestPath(ids, maxSteps = 300000) {
+  const { edges, adj, other } = graphOf(ids);
+  const used = edges.map(() => false);
+  let best = { len: 0, cities: [], edgeIds: [] };
+  let steps = 0;
+  const cities = [];
+  const path = [];
+  const dfs = (city, len) => {
+    if (len > best.len) best = { len, cities: [...cities], edgeIds: path.map((k) => edges[k].id) };
+    if (++steps > maxSteps) return;
+    for (const k of adj.get(city) || []) {
+      if (used[k]) continue;
+      used[k] = true;
+      const nxt = other(k, city);
+      cities.push(nxt);
+      path.push(k);
+      dfs(nxt, len + edges[k].len);
+      cities.pop();
+      path.pop();
+      used[k] = false;
+    }
+  };
+  for (const start of adj.keys()) {
+    cities.length = 0;
+    cities.push(start);
+    dfs(start, 0);
+  }
+  return best;
+}
+
+/**
+ * Range les routes d'un joueur dans l'ordre où elles se suivent sur le plateau :
+ * un bloc par réseau (routes reliées entre elles), en commençant par le plus long chemin.
+ * Renvoie [{ wagons, steps: [{ id, from, to, len, pts }] }], le plus gros réseau d'abord.
+ */
+export function chainOrder(ids) {
+  const { edges, adj, other } = graphOf(ids);
+  const main = new Set(longestPath(ids).edgeIds);
+  const used = edges.map(() => false);
+  const blocks = [];
+  const visit = (city, steps) => {
+    const ks = (adj.get(city) || []).filter((k) => !used[k]);
+    // d'abord la suite du plus long chemin, puis les routes les plus longues
+    ks.sort((x, y) => (main.has(edges[y].id) - main.has(edges[x].id)) || edges[y].len - edges[x].len);
+    for (const k of ks) {
+      if (used[k]) continue;
+      used[k] = true;
+      const nxt = other(k, city);
+      steps.push({ id: edges[k].id, from: city, to: nxt, len: edges[k].len, pts: edges[k].pts });
+      visit(nxt, steps);
+    }
+  };
+  const startOf = (k) => {
+    // départ : bout du plus long chemin, sinon une ville en bout de ligne (une seule route)
+    const ends = [edges[k].a, edges[k].b];
+    return ends.find((c) => (adj.get(c) || []).length === 1) || ends[0];
+  };
+  const lp = longestPath(ids);
+  const order = edges.map((_, k) => k).sort((x, y) => main.has(edges[y].id) - main.has(edges[x].id));
+  for (const k of order) {
+    if (used[k]) continue;
+    const steps = [];
+    const start = main.has(edges[k].id) && lp.cities.length ? lp.cities[0] : startOf(k);
+    visit(start, steps);
+    if (!steps.length) {
+      used[k] = true;
+      steps.push({ id: edges[k].id, from: edges[k].a, to: edges[k].b, len: edges[k].len, pts: edges[k].pts });
+    }
+    blocks.push({ wagons: steps.reduce((s, x) => s + x.len, 0), steps });
+  }
+  return blocks.sort((x, y) => y.wagons - x.wagons);
+}

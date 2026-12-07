@@ -4,7 +4,7 @@ import { data, save } from '../store.js';
 import { esc, stepper, bump, avatar, confirmBox, alertBox, showModal } from '../ui.js';
 import { scoreboard, finishGame } from './common.js';
 import { getKey } from '../ai.js';
-import { MAP_ROUTES, ROUTE_BY_ID, CITIES, findRoute, normCity } from './ttr-map.js';
+import { MAP_ROUTES, ROUTE_BY_ID, CITIES, findRoute, normCity, longestPath, chainOrder } from './ttr-map.js';
 
 /** [longueur de la route, points] */
 export const ROUTES = [
@@ -252,6 +252,47 @@ export function availableRoutes(st, i) {
   return MAP_ROUTES.filter((r) => !mine.includes(r.id) && (r.double || !others.includes(r.id)));
 }
 
+/** Nombre de routes posées (liste ou compteurs) */
+export const routeCount = (p) => (Array.isArray(p.list) ? p.list.length : ROUTES.reduce((s, [len]) => s + (Number(p.r[len]) || 0), 0));
+
+/** Plus long chemin de chaque joueur (null si le joueur n'est pas en saisie par liste) */
+export function longestAll(st) {
+  return st.p.map((p) => (Array.isArray(p.list) ? longestPath(p.list) : null));
+}
+
+/**
+ * Attribue automatiquement le bonus du plus long chemin quand tous les joueurs sont en saisie par liste :
+ * le ou les joueurs (ex æquo) ayant le chemin le plus long le reçoivent.
+ */
+export function updateLongest(st) {
+  const all = longestAll(st);
+  if (all.some((x) => !x)) return;
+  const max = Math.max(0, ...all.map((x) => x.len));
+  st.p.forEach((p, i) => {
+    p.long = max > 0 && all[i].len === max;
+  });
+}
+
+const plural = (n, w) => `${n} ${w}${n > 1 ? 's' : ''}`;
+
+function longestHtml(st, i) {
+  const all = longestAll(st);
+  const mine = all[i];
+  if (!mine || !mine.len) return '';
+  const known = all.filter(Boolean);
+  const max = Math.max(...known.map((x) => x.len));
+  const complete = known.length === all.length;
+  const holders = all.map((x, j) => (x && x.len === max ? j : -1)).filter((j) => j >= 0);
+  const verdict =
+    mine.len === max
+      ? holders.length > 1
+        ? `🏆 Ex æquo pour le plus long chemin${complete ? '' : ' (pour l\'instant)'}`
+        : `🏆 C'est le plus long chemin${complete ? '' : ' (pour l\'instant)'}`
+      : `Le plus long chemin fait ${plural(max, 'wagon')} (${max - mine.len} de plus)`;
+  return `<p class="check ${mine.len === max ? 'ok' : ''} longest">🛤️ Plus long chemin : <strong>${plural(mine.len, 'wagon')}</strong><br>
+    <span class="small">${mine.cities.map(esc).join(' → ')}</span><br><span class="small">${verdict}</span></p>`;
+}
+
 function routeListHtml(st, i) {
   const p = st.p[i];
   const free = availableRoutes(st, i);
@@ -265,16 +306,27 @@ function routeListHtml(st, i) {
       .join('');
     return opts ? `<optgroup label="${esc(city)}">${opts}</optgroup>` : '';
   }).join('');
-  const items = p.list
-    .map((id) => {
-      const r = ROUTE_BY_ID.get(id);
-      if (!r) return '';
-      return `<li class="row-item route-item"><span>${esc(r.a)} – ${esc(r.b)} <span class="muted small">${r.len} wagon${r.len > 1 ? 's' : ''}</span></span>
+  const blocks = chainOrder(p.list);
+  const items = blocks
+    .map((b, k) => {
+      const head =
+        blocks.length > 1
+          ? `<li class="route-net muted small">Réseau ${k + 1} · ${plural(b.steps.length, 'route')} · ${plural(b.wagons, 'wagon')}</li>`
+          : '';
+      return (
+        head +
+        b.steps
+          .map(
+            (r, j) => `<li class="row-item route-item${j > 0 && b.steps[j - 1].to !== r.from ? ' route-jump' : ''}"><span>${esc(r.from)} → ${esc(r.to)} <span class="muted small">${plural(r.len, 'wagon')}</span></span>
         <span class="route-pts"><strong>${r.pts} pt${r.pts > 1 ? 's' : ''}</strong>
-        <button type="button" class="icon-btn danger" data-act="tt-route-del" data-id="${esc(id)}" aria-label="Retirer ${esc(r.a)} – ${esc(r.b)}">✕</button></span></li>`;
+        <button type="button" class="icon-btn danger" data-act="tt-route-del" data-id="${esc(r.id)}" aria-label="Retirer ${esc(r.from)} – ${esc(r.to)}">✕</button></span></li>`,
+          )
+          .join('')
+      );
     })
     .join('');
   return `${p.ai ? '<p class="muted small">🤖 Liste pré-remplie par l\'IA : compare-la au plateau, retire ✕ les routes en trop et ajoute celles qui manquent.</p>' : ''}
+    ${longestHtml(st, i)}
     <ul class="rows route-list">${items || '<li class="row-item muted small">Aucune route pour l\'instant.</li>'}</ul>
     <label class="sr-only" for="tt-add">Ajouter une route</label>
     <select id="tt-add" class="route-add" data-change="tt-route-add">
@@ -319,7 +371,7 @@ function render(cur) {
     ${photoPanel(cur)}
     ${tabs}
     <section class="panel" id="tt-card">
-      <h3 class="with-avatar">${avatar(name)} ${esc(name)} ${col ? `<span class="muted small">${swatch(col, 'mini')}${col.label}</span>` : ''}</h3>
+      <h3 class="with-avatar">${avatar(name)} ${esc(name)} ${col ? `<span class="muted small">${swatch(col, 'mini')}${col.label}</span>` : ''} <span class="muted small route-count">· ${plural(routeCount(p), 'route')}</span></h3>
 
       <h4>🛤️ Routes posées</h4>
       ${Array.isArray(p.list) ? routeListHtml(st, sel) : stepperHtml(p)}
@@ -344,6 +396,7 @@ function render(cur) {
 
       <h4>🏆 Bonus</h4>
       <button type="button" class="choice block" aria-pressed="${p.long}" data-act="tt-long">Plus long chemin continu (+${LONGEST_PTS})</button>
+      ${st.p.every((q) => Array.isArray(q.list)) ? `<p class="muted small">Attribué automatiquement d'après les listes de routes (touche le bouton pour corriger).</p>` : ''}
 
       <div class="total-line" data-out="tt-sum">
         <span>Total de ${esc(name)}</span><strong>${d.total} pts</strong>
@@ -415,8 +468,9 @@ const actions = {
     const p = player();
     const id = el.value;
     if (!id || !ROUTE_BY_ID.has(id) || !Array.isArray(p.list) || p.list.includes(id)) return;
-    p.list = sortRoutes([...p.list, id]);
+    p.list = [...p.list, id];
     p.r = countsOf(p.list);
+    updateLongest(cur().state);
     save();
   },
   'tt-route-del'(el) {
@@ -424,6 +478,7 @@ const actions = {
     if (!Array.isArray(p.list)) return;
     p.list = p.list.filter((id) => id !== el.dataset.id);
     p.r = countsOf(p.list);
+    updateLongest(cur().state);
     save();
   },
   'tt-gares'(el) {
@@ -517,6 +572,7 @@ const actions = {
       p.gares = a.stations;
       p.ai = { at: new Date().toISOString() };
     });
+    updateLongest(c.state);
     shots = [];
     c.state.sel = 0;
     c.state.photoOpen = false;

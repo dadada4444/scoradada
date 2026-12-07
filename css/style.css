@@ -672,3 +672,7 @@ input.text {
   color: var(--ink);
 }
 #tt-card .link { display: block; margin: 10px auto 0; }
+
+.route-net { list-style: none; padding: 8px 2px 2px; font-weight: 600; }
+.route-jump { border-top: 1px dashed var(--line, #ccc); }
+.longest { line-height: 1.4; }

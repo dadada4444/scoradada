@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
-import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes } from '../js/games/ttr.js';
-import { MAP_ROUTES, CITIES, findRoute } from '../js/games/ttr-map.js';
+import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount } from '../js/games/ttr.js';
+import { MAP_ROUTES, CITIES, findRoute, longestPath, chainOrder } from '../js/games/ttr-map.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
@@ -215,6 +215,57 @@ test('Aventuriers : plusieurs photos, doublons retirés', () => {
   assert.equal(vert.stations, 2); // Wien compté une fois
   assert.match(buildPrompt(['vert'], 3), /These 3 photos show the SAME board/);
   assert.doesNotMatch(buildPrompt(['vert']), /SAME board/);
+});
+
+// ---- Plus long chemin et ordre des routes ----
+const R = (a, b) => findRoute(a, b).id;
+test('Aventuriers : plus long chemin avec embranchement', () => {
+  // Brest–Paris(3) Paris–Frankfurt(3) Frankfurt–Berlin(3) + branche Frankfurt–München(2)
+  const ids = [R('Frankfurt', 'München'), R('Brest', 'Paris'), R('Berlin', 'Frankfurt'), R('Paris', 'Frankfurt')];
+  const lp = longestPath(ids);
+  assert.equal(lp.len, 9);
+  const c = lp.cities.join('>');
+  assert.ok(c === 'Brest>Paris>Frankfurt>Berlin' || c === 'Berlin>Frankfurt>Paris>Brest', c);
+});
+test('Aventuriers : une ville peut être revisitée, pas une route', () => {
+  // boucle Paris–Dieppe–Brest–Paris + Paris–Marseille
+  const ids = [R('Paris', 'Dieppe'), R('Dieppe', 'Brest'), R('Brest', 'Paris'), R('Paris', 'Marseille')];
+  assert.equal(longestPath(ids).len, 1 + 2 + 3 + 4);
+  assert.equal(longestPath([]).len, 0);
+});
+test('Aventuriers : routes rangées dans l\'ordre où elles se suivent', () => {
+  const ids = [R('Roma', 'Venezia'), R('Frankfurt', 'München'), R('Brest', 'Paris'), R('Berlin', 'Frankfurt'), R('Paris', 'Frankfurt')];
+  const blocks = chainOrder(ids);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0].wagons, 11);
+  assert.equal(blocks[1].wagons, 2);
+  const steps = blocks[0].steps;
+  assert.equal(steps.length, 4);
+  // les 3 premières étapes forment le plus long chemin, bout à bout
+  for (let k = 1; k < 3; k++) assert.equal(steps[k].from, steps[k - 1].to);
+  assert.equal(steps.slice(0, 3).reduce((s, x) => s + x.len, 0), 9);
+  assert.equal(blocks.flatMap((b) => b.steps).length, ids.length);
+});
+test('Aventuriers : bonus du plus long chemin attribué (ex æquo compris)', () => {
+  const st = { p: [
+    { list: [R('Brest', 'Paris'), R('Paris', 'Frankfurt')], long: false },
+    { list: [R('Roma', 'Venezia')], long: true },
+    { list: [R('Lisboa', 'Madrid'), R('Madrid', 'Barcelona')], long: false },
+  ] };
+  updateLongest(st);
+  assert.deepEqual(st.p.map((p) => p.long), [true, false, false]);
+  st.p[2].list.push(R('Barcelona', 'Marseille'));
+  updateLongest(st);
+  assert.deepEqual(st.p.map((p) => p.long), [false, false, true]);
+  st.p[0].list.push(R('Frankfurt', 'München'), R('München', 'Wien'));
+  updateLongest(st); // 3+3+2+3 = 11 contre 3+2+4 = 9
+  assert.deepEqual(st.p.map((p) => p.long), [true, false, false]);
+  // un joueur en saisie par compteurs : rien n'est touché
+  st.p[1] = { list: null, long: true, r: { 1: 2, 2: 1, 3: 0, 4: 0, 6: 0, 8: 0 } };
+  updateLongest(st);
+  assert.equal(st.p[1].long, true);
+  assert.equal(routeCount(st.p[1]), 3);
+  assert.equal(routeCount(st.p[0]), 4);
 });
 
 // ---- Classement ----
