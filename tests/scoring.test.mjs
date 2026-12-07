@@ -6,13 +6,18 @@ import { detail, aggregateRoutes, buildSchema, buildPrompt } from '../js/games/t
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
-import { toGeminiSchema, readResponse, explain } from '../js/ai.js';
+import { toGeminiSchema, readResponse, explain, withFallback } from '../js/ai.js';
 
 let ok = 0;
+const pending = [];
 const test = (name, fn) => {
-  fn();
-  ok++;
-  console.log('✔', name);
+  const done = () => {
+    ok++;
+    console.log('✔', name);
+  };
+  const r = fn();
+  if (r?.then) pending.push(r.then(done));
+  else done();
 };
 
 // ---- Skull King (Rascal) ----
@@ -185,6 +190,26 @@ test('Aventuriers : plusieurs photos, doublons retirés', () => {
   assert.doesNotMatch(buildPrompt(['vert']), /SAME board/);
 });
 
+test('Gemini : nouvel essai et modèle de secours', async () => {
+  const run = async (answers) => {
+    const calls = [];
+    const r = await withFallback(async (m) => { calls.push(m); return answers.shift(); }, ['A', 'B'], [1, 1], async () => {});
+    return { r, calls: calls.join(',') };
+  };
+  const ok = { ok: true, status: 200 };
+  let t = await run([{ status: 503 }, ok]);
+  assert.equal(t.calls, 'A,A'); assert.equal(t.r.ok, true);
+  t = await run([{ status: 503 }, { status: 503 }, { status: 503 }, ok]);
+  assert.equal(t.calls, 'A,A,A,B'); assert.equal(t.r.ok, true);
+  t = await run([{ status: 404 }, ok]);
+  assert.equal(t.calls, 'A,B');
+  t = await run([{ status: 429 }, { status: 429 }]);
+  assert.equal(t.calls, 'A,B'); assert.equal(t.r.status, 429);
+  t = await run([{ status: 400 }]);
+  assert.equal(t.calls, 'A'); assert.equal(t.r.status, 400); // clé refusée : on s'arrête
+  assert.match(explain(503, {}), /surchargés/);
+});
+
 // ---- Classement ----
 test('Classement ex æquo et règle min', () => {
   const players = [{ name: 'A' }, { name: 'B' }, { name: 'C' }];
@@ -194,4 +219,5 @@ test('Classement ex æquo et règle min', () => {
   assert.deepEqual(winnersOf([50, 80, 50], 'max'), [1]);
 });
 
+await Promise.all(pending);
 console.log(`\n${ok} tests réussis`);

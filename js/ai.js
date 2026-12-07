@@ -113,7 +113,7 @@ export function explain(status, body) {
   if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(reason + msg)) return 'Clé API refusée : vérifie-la dans 🔑 Clé IA.';
   if (status === 401 || status === 403) return `Cette clé n'a pas accès à Gemini (${msg || status}). Vérifie-la sur aistudio.google.com.`;
   if (status === 429) return 'Quota gratuit Gemini atteint pour le moment : réessaie dans quelques minutes (ou demain si le quota du jour est épuisé).';
-  if (status >= 500) return `Le service Gemini a un souci (${status}). Réessaie dans un moment.`;
+  if (status >= 500) return `Les serveurs de Google sont surchargés en ce moment (erreur ${status}), même après plusieurs essais. Réessaie dans quelques minutes : tes photos sont gardées.`;
   return `Erreur de l'IA (${status}) : ${msg || 'inconnue'}`;
 }
 
@@ -186,11 +186,32 @@ export async function analyseImage({ image, images = image ? [image] : [], promp
     },
   };
 
-  let r;
-  for (const model of MODELS) {
-    r = await callModel(model, key, payload);
-    if (r.status !== 404) break; // modèle retiré ou inconnu : on essaie le suivant
-  }
+  const r = await withFallback((model) => callModel(model, key, payload));
   if (!r.ok) throw new Error(explain(r.status, r.body));
   return readResponse(r.body);
+}
+
+const BUSY = [500, 502, 503, 504]; // serveurs Google surchargés ou en panne passagère
+const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+
+/**
+ * Essaie les modèles dans l'ordre. Serveur surchargé (503…) : on réessaie le même modèle
+ * après une courte pause, puis on passe au suivant. Modèle inconnu (404) ou quota de ce
+ * modèle épuisé (429) : on passe directement au suivant.
+ */
+export async function withFallback(call, models = MODELS, delays = [2000, 5000], wait = sleep) {
+  let r;
+  for (const model of models) {
+    for (let attempt = 0; ; attempt++) {
+      r = await call(model);
+      if (r.ok) return r;
+      if (BUSY.includes(r.status) && attempt < delays.length) {
+        await wait(delays[attempt]);
+        continue;
+      }
+      break;
+    }
+    if (![404, 429, ...BUSY].includes(r.status)) return r; // erreur définitive (clé refusée…) : inutile d'insister
+  }
+  return r;
 }
