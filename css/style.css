@@ -677,3 +677,5 @@ input.text {
 .route-jump { border-top: 1px dashed var(--line, #ccc); }
 .longest { line-height: 1.4; }
 .route-doubt { background: #fff6dd; border-radius: 8px; padding-left: 6px; }
+.rest-mini { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.rest-mini .num { width: 64px; padding: 4px 6px; }

@@ -57,8 +57,11 @@ export function detail(p) {
 // ---------- Analyse de photo ----------
 
 /** Consigne envoyée à l'IA avec la photo */
-export function buildPrompt(colorIds, photos = 1) {
+export function buildPrompt(colorIds, photos = 1, placed = []) {
   const cols = colorIds.map((id) => colorOf(id).en).join(', ');
+  const known = colorIds
+    .map((id, i) => (Number.isFinite(placed[i]) ? `- ${colorOf(id).en}: exactly ${placed[i]} cars placed on the board in total` : ''))
+    .filter(Boolean);
   const intro =
     photos > 1
       ? `These ${photos} photos show the SAME board of the game "Ticket to Ride: Europe" at the end of a game. Each photo shows a part of the board or another angle, and they may overlap.
@@ -67,14 +70,8 @@ Combine them into ONE answer: report each claimed route only once and each stati
   return `${intro}
 Players' plastic train cars sit on routes between cities. Players in this game use these plastic colours: ${cols}.
 
-VERY IMPORTANT – printed spaces versus plastic cars:
-The map itself has coloured route spaces PRINTED on it (flat rectangles with a thin outline, in red, blue, green, yellow, black, white, orange, pink or grey). They are part of the cardboard and belong to NOBODY.
-A route is claimed only when 3D PLASTIC TRAIN CARS are physically placed on it: small raised pieces that cast a shadow, have a glossy/plastic look and a 3D shape, and hide the printed space under them.
-A printed blue route with no plastic car on it is an EMPTY route, even if a player plays blue. Most routes of the map stay empty at the end of a game.
-
 For EACH of these colours:
-- list every route fully covered by that colour's PLASTIC train cars, using ONLY route names from the official list below (format "City A – City B (length)"; the length is the number of spaces, i.e. of cars on the route);
-  for each route, give "cars_seen": the number of plastic cars you actually see on it (0 if the spaces are only printed), and "certain": false if you hesitate;
+- list every route fully covered by that colour's train cars, using ONLY route names from the official list below (format "City A – City B (length)"; the length is the number of spaces, i.e. of cars on the route);
 - list the cities where a station of that colour stands (stations are small plastic houses placed on a city), using only city names from the map.
 
 Official list of ALL routes of the Europe map (no other route exists; two cities that are not linked in this list are NOT connected):
@@ -82,11 +79,17 @@ ${MAP_ROUTES.map((r) => `- ${r.id}${r.double ? ' [double route: two parallel tra
 
 Be careful:
 - Check that the two cities are really the two ends of the cars you see, and that the number of cars matches the length.
-- Do not confuse the colour printed on the empty route spaces of the map with the colour of the plastic cars placed on them: never list a route just because its printed spaces have the player's colour. Only list it if you can see the plastic cars.
+- Do not confuse the colour printed on the empty route spaces of the map with the colour of the plastic cars placed on them.
 - On a double route, each track can belong to a different player.
 - Tunnels and ferries count like any other route.
 - A player has at most ${WAGONS} cars and ${STATIONS} stations.
-- Report a colour with an empty route list if you see none of its cars.
+- Report a colour with an empty route list if you see none of its cars.${
+    known.length
+      ? `
+- The players counted the cars they placed (45 minus the cars left in their hand). The lengths of the routes you list for a colour must add up to this number:
+${known.join(String.fromCharCode(10))}`
+      : ''
+  }
 - If you are unsure about a route, if part of the board is missing from the photo(s), cut off, blurry, in shadow or hidden, or if two colours are hard to tell apart, say so in "warnings".
 - Write the warnings in short French sentences.`;
 }
@@ -108,20 +111,7 @@ export function buildSchema(colorIds) {
           required: ['color', 'routes', 'stations'],
           properties: {
             color: { type: 'string', enum: enums },
-            routes: {
-              type: 'array',
-              description: 'routes covered by plastic train cars of this colour',
-              items: {
-                type: 'object',
-                additionalProperties: false,
-                required: ['route', 'cars_seen', 'certain'],
-                properties: {
-                  route: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) },
-                  cars_seen: { type: 'integer', description: 'number of plastic cars actually seen on this route (0 if only printed spaces)' },
-                  certain: { type: 'boolean' },
-                },
-              },
-            },
+            routes: { type: 'array', items: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) }, description: 'routes covered by this colour' },
             stations: { type: 'array', items: { type: 'string', enum: CITIES }, description: 'cities where a station of this colour stands' },
           },
         },
@@ -186,16 +176,19 @@ export function aggregateRoutes(result, colors) {
   return out;
 }
 
-/** Deuxième passe : on redemande à l'IA, route par route, s'il y a vraiment des wagons en plastique dessus */
+/** Deuxième passe, neutre : pour chaque route trouvée, on demande ce qu'il y a dessus, sans dire quelle couleur on attend */
 export function buildVerifyPrompt(agg, colors, photos = 1) {
-  const lines = agg.flatMap((a, i) => a.list.map((id) => `- ${colorOf(colors[i]).en}: ${id}`));
-  return `${photos > 1 ? `These ${photos} photos show the SAME board` : 'This photo shows the board'} of "Ticket to Ride: Europe" at the end of a game.
-A first reading claimed that the following routes are covered by plastic train cars of the given colour:
-${lines.join('\n')}
+  const ids = [...new Set(agg.flatMap((a) => a.list))].sort((x, y) => x.localeCompare(y, 'fr'));
+  const cols = colors.map((id) => colorOf(id).en).join(', ');
+  return `${photos > 1 ? `These ${photos} photos show the SAME board` : 'This photo shows the board'} of "Ticket to Ride: Europe" at the end of a game. Players use these plastic colours: ${cols}.
+Look at each of the following routes, one by one, and say what is physically on it:
+${ids.map((id) => `- ${id}`).join(String.fromCharCode(10))}
 
-Check each one carefully. The map has coloured route spaces PRINTED on the cardboard; they belong to nobody. A route is claimed only if 3D PLASTIC TRAIN CARS (raised, glossy, casting a shadow) of that colour are physically placed on ALL its spaces.
-For each line, answer "yes" if the plastic cars of that colour are really there, "no" if the spaces are empty (only printed colour) or the cars are of another colour, "unclear" if you cannot tell (hidden, blurry, cut off).
-Return one check per line, with exactly the same colour and route.`;
+Answer for each route:
+- the colour of the PLASTIC train cars placed on it (one of: ${cols}); for a double route with cars of two colours, give one check per colour;
+- "empty" if there are no plastic cars on it: the coloured rectangles printed on the cardboard map are NOT cars;
+- "unclear" if you cannot see it well (hidden, blurry, cut off).
+Many routes of the map stay empty at the end of a game: answer "empty" whenever you do not clearly see plastic cars.`;
 }
 
 export function buildVerifySchema(colors) {
@@ -209,11 +202,10 @@ export function buildVerifySchema(colors) {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['color', 'route', 'verdict'],
+          required: ['route', 'seen'],
           properties: {
-            color: { type: 'string', enum: colors.map((id) => colorOf(id).en) },
             route: { type: 'string', enum: MAP_ROUTES.map((r) => r.id) },
-            verdict: { type: 'string', enum: ['yes', 'no', 'unclear'] },
+            seen: { type: 'string', enum: [...colors.map((id) => colorOf(id).en), 'empty', 'unclear'] },
           },
         },
       },
@@ -221,16 +213,21 @@ export function buildVerifySchema(colors) {
   };
 }
 
-/** Applique la vérification : « no » retire la route, « unclear » la marque à vérifier */
+/** Applique la vérification : une route vide ou d'une autre couleur est retirée, « unclear » la marque à vérifier.
+ *  La vérification ne fait que retirer : elle n'ajoute jamais de route. */
 export function applyVerification(agg, colors, verify) {
   const checks = (verify && verify.checks) || [];
   agg.forEach((a, i) => {
     const en = colorOf(colors[i]).en;
-    const verdictOf = (id) => checks.find((c) => c.color === en && c.route === id)?.verdict;
-    a.removed = a.list.filter((id) => verdictOf(id) === 'no');
+    const keep = (id) => {
+      const seen = checks.filter((c) => c.route === id).map((c) => c.seen);
+      if (!seen.length || seen.includes(en)) return 'yes'; // pas vérifiée, ou bien vue de la bonne couleur
+      return seen.includes('unclear') ? 'unclear' : 'no';
+    };
+    a.removed = a.list.filter((id) => keep(id) === 'no');
     a.list = a.list.filter((id) => !a.removed.includes(id));
     a.routes = a.list;
-    a.doubt = [...new Set([...a.doubt.filter((id) => a.list.includes(id)), ...a.list.filter((id) => verdictOf(id) === 'unclear')])];
+    a.doubt = [...new Set([...(a.doubt || []).filter((id) => a.list.includes(id)), ...a.list.filter((id) => keep(id) === 'unclear')])];
     a.counts = countsOf(a.list);
     a.wagons = ROUTES.reduce((s, [len]) => s + a.counts[len] * len, 0);
     a.conflicts = a.conflicts.filter((id) => a.list.includes(id) && agg.some((b, j) => j !== i && b.list.includes(id)));
@@ -283,11 +280,13 @@ function photoPanel(cur) {
         return `<button type="button" class="color-btn" style="--sw:${c.hex}" aria-pressed="${st.colors[i] === c.id}" ${taken ? 'disabled' : ''}
           data-act="tt-color" data-i="${i}" data-c="${c.id}" aria-label="${esc(pl.name)} : ${c.label}${taken ? ' (déjà prise)' : ''}" title="${c.label}"></button>`;
       }).join('');
-      return `<li class="row-item"><span>${esc(pl.name)}</span><span class="colors">${btns}</span></li>`;
+      return `<li class="row-item ai-player"><span>${esc(pl.name)}
+          <label class="rest-mini muted small">Wagons restants <input class="num" type="number" inputmode="numeric" min="0" max="${WAGONS}" placeholder="?" data-input="tt-rest-i" data-i="${i}" value="${esc(st.p[i].rest ?? '')}"></label></span>
+        <span class="colors">${btns}</span></li>`;
     })
     .join('');
   const body = st.photoOpen
-    ? `<p class="muted small">1. Choisis la couleur de chaque joueur. 2. Prends le plateau en photo (en une ou plusieurs fois), bien de face, sans reflet. 3. Vérifie les routes et gares pré-remplies, puis ajoute les missions.</p>
+    ? `<p class="muted small">1. Choisis la couleur de chaque joueur et, si possible, note ses wagons restants (ça aide beaucoup l'IA à ne pas ajouter de routes vides). 2. Prends le plateau en photo (en une ou plusieurs fois), bien de face, sans reflet. 3. Vérifie les routes et gares pré-remplies, puis ajoute les missions.</p>
       <ul class="rows">${rows}</ul>
       ${
         ready
@@ -496,7 +495,7 @@ const cur = () => data.current;
 const player = () => cur().state.p[cur().state.sel];
 
 /** Récapitulatif de l'analyse, avant pré-remplissage */
-export function summaryHtml(players, colors, agg, result) {
+export function summaryHtml(players, colors, agg, result, placed = []) {
   const rows = players
     .map((pl, i) => {
       const a = agg[i];
@@ -505,6 +504,7 @@ export function summaryHtml(players, colors, agg, result) {
       const warn = [
         !a.found ? 'aucun wagon trouvé' : '',
         a.wagons > WAGONS ? `${a.wagons} wagons, c'est plus que ${WAGONS} !` : '',
+        Number.isFinite(placed[i]) && a.wagons !== placed[i] ? `${a.wagons} wagons trouvés mais ${placed[i]} posés d'après les wagons restants : ${a.wagons > placed[i] ? 'routes en trop' : 'routes manquantes'} à corriger` : '',
         a.unknown.length ? `${a.unknown.length} route(s) inexistante(s) sur la carte ignorée(s) : ${a.unknown.join(', ')}` : '',
         a.conflicts.length ? `aussi attribuée(s) à un autre joueur : ${a.conflicts.join(', ')}` : '',
         a.dupes ? `${a.dupes} route(s) vue(s) sur plusieurs photos, comptée(s) une fois` : '',
@@ -588,6 +588,10 @@ const actions = {
     player().ko = el.value;
     save();
   },
+  'tt-rest-i'(el) {
+    cur().state.p[Number(el.dataset.i)].rest = el.value;
+    save();
+  },
   'tt-rest'(el) {
     player().rest = el.value;
     save();
@@ -638,10 +642,15 @@ const actions = {
     if (!ai.getKey() && !(await ai.keyDialog())) return;
     const c = cur();
     const colors = c.state.colors;
+    // wagons posés, si les joueurs ont déjà saisi leurs wagons restants
+    const placed = c.state.p.map((q) => {
+      const v = String(q.rest ?? '').trim();
+      return v === '' || !Number.isFinite(Number(v)) ? null : WAGONS - Number(v);
+    });
     const close = ai.busyOverlay(shots.length > 1 ? `L'IA compte les wagons sur ${shots.length} photos…` : "L'IA compte les wagons…");
     let result;
     try {
-      result = await ai.analyseImage({ images: shots.map((sh) => sh.data), prompt: buildPrompt(colors, shots.length), schema: buildSchema(colors) });
+      result = await ai.analyseImage({ images: shots.map((sh) => sh.data), prompt: buildPrompt(colors, shots.length, placed), schema: buildSchema(colors) });
     } catch (err) {
       close();
       await alertBox(esc(err.message), 'Analyse impossible');
@@ -661,7 +670,7 @@ const actions = {
     }
     const ok = await showModal({
       title: "🤖 Résultat de l'analyse",
-      body: summaryHtml(c.players, colors, agg, result),
+      body: summaryHtml(c.players, colors, agg, result, placed),
       buttons: [
         { label: 'Annuler', value: false },
         { label: 'Pré-remplir', value: true, primary: true },
