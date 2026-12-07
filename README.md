@@ -20,10 +20,10 @@ Fonctions : gestion des joueurs, tirage au sort du premier donneur puis popup «
 
 1. Dans la partie, ouvrir **📸 Compter les routes avec une photo** et choisir la couleur de chaque joueur.
 2. Prendre le plateau en photo : **en entier, bien de face, bonne lumière, sans flash ni reflet**.
-3. L'IA (Claude, d'Anthropic) liste les routes et les gares de chaque couleur ; l'appli calcule les points et affiche un récapitulatif avec les alertes (route de longueur impossible, plus de 45 wagons, plus de 3 gares…).
+3. L'IA (Gemini, de Google) liste les routes et les gares de chaque couleur ; l'appli calcule les points et affiche un récapitulatif avec les alertes (route de longueur impossible, plus de 45 wagons, plus de 3 gares…).
 4. **Pré-remplir**, puis vérifier chaque joueur (liste des routes détectées, champ « Wagons qui lui restent ») et saisir les missions et le plus long chemin.
 
-**Clé IA** : il faut sa propre clé API Anthropic (console.anthropic.com, avec une limite de dépense). Elle est saisie dans l'appli (🔑 Clé IA) et reste **uniquement sur le téléphone** : jamais dans ce dépôt public, jamais dans l'export des données. La photo (réduite) est envoyée à l'API Anthropic ; il faut une connexion internet. Compter environ 0,10 à 0,30 € par photo.
+**Clé IA** : il faut sa propre clé API **Google AI Studio** (gratuite : aistudio.google.com → *Get API key*). Elle est saisie dans l'appli (🔑 Clé IA) et reste **uniquement sur le téléphone** : jamais dans ce dépôt public, jamais dans l'export des données. La photo (réduite) est envoyée à l'API Gemini de Google ; il faut une connexion internet. En version gratuite, le nombre de demandes est limité et Google peut utiliser les données envoyées pour améliorer ses produits.
 
 ## 📱 Installer sur Android
 

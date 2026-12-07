@@ -6,6 +6,7 @@ import { detail, aggregateRoutes, buildSchema, buildPrompt } from '../js/games/t
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
+import { toGeminiSchema, readResponse, explain } from '../js/ai.js';
 
 let ok = 0;
 const test = (name, fn) => {
@@ -144,6 +145,26 @@ test("Aventuriers : lecture de la photo par l'IA", () => {
   assert.deepEqual(schema.properties.players.items.properties.color.enum, ['yellow', 'black']);
   assert.equal(schema.additionalProperties, false);
   assert.match(buildPrompt(['vert', 'rouge']), /green, red/);
+});
+
+test('Gemini : schéma et lecture de la réponse', () => {
+  const g = toGeminiSchema(buildSchema(['rouge', 'vert']));
+  assert.equal(g.type, 'OBJECT');
+  assert.equal(g.additionalProperties, undefined);
+  assert.deepEqual(g.propertyOrdering, ['board_visible', 'players', 'warnings']);
+  const pl = g.properties.players.items;
+  assert.equal(pl.properties.routes.items.properties.length.type, 'INTEGER');
+  assert.deepEqual(pl.properties.color.enum, ['red', 'green']);
+  assert.deepEqual(pl.required, ['color', 'routes', 'stations']);
+  const json = { board_visible: true, players: [], warnings: [] };
+  const body = (parts, finishReason = 'STOP') => ({ candidates: [{ finishReason, content: { parts } }] });
+  assert.deepEqual(readResponse(body([{ text: 'réflexion', thought: true }, { text: JSON.stringify(json) }])), json);
+  assert.deepEqual(readResponse(body([{ text: '```json' + String.fromCharCode(10) + JSON.stringify(json) + '```' }])), json);
+  assert.throws(() => readResponse(body([{ text: '{' }])), /illisible/);
+  assert.throws(() => readResponse(body([], 'MAX_TOKENS')), /trop longue/);
+  assert.throws(() => readResponse({ promptFeedback: { blockReason: 'SAFETY' } }), /refusé/);
+  assert.match(explain(400, { error: { message: 'API key not valid. Please pass a valid API key.' } }), /Clé API refusée/);
+  assert.match(explain(429, {}), /Quota/);
 });
 
 // ---- Classement ----

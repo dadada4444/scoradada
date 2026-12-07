@@ -1,15 +1,23 @@
-// Analyse d'une photo de plateau par l'IA (Claude), directement depuis le téléphone.
+// Analyse d'une photo de plateau par l'IA (Google Gemini, clé Google AI Studio), directement depuis le téléphone.
 // La clé API est saisie par l'utilisateur et reste UNIQUEMENT sur cet appareil
 // (jamais dans le dépôt GitHub, jamais dans l'export des données).
 import { esc, showModal } from './ui.js';
 
-const KEY_STORAGE = 'scoradada:anthropic-key';
-const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.12.0/+esm';
-export const MODEL = 'claude-opus-5-5';
+const KEY_STORAGE = 'scoradada:gemini-key';
+const API = 'https://generativelanguage.googleapis.com/v1beta/models';
+/** Modèles essayés dans l'ordre (gratuits dans Google AI Studio) : si l'un n'existe plus, on passe au suivant. */
+export const MODELS = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.5-flash-lite'];
+const TIMEOUT_MS = 240_000;
 
-// Limites de vision du modèle : 2576 px sur le grand côté et ~4784 jetons visuels (≈ 3,5 mégapixels)
-const MAX_EDGE = 2576;
-const MAX_PIXELS = 3_500_000;
+// Photo réduite : assez nette pour voir les wagons, assez légère pour l'envoi
+const MAX_EDGE = 3072;
+const MAX_PIXELS = 6_000_000;
+
+try {
+  localStorage.removeItem('scoradada:anthropic-key'); // ancienne version (Claude) : on ne garde pas de clé inutile
+} catch {
+  /* stockage indisponible */
+}
 
 export const getKey = () => {
   try {
@@ -25,16 +33,17 @@ export async function keyDialog() {
   let input;
   const has = Boolean(getKey());
   const choice = await showModal({
-    title: '🔑 Clé IA (Anthropic)',
-    body: `<p class="small">Pour compter les points sur une photo, l'appli utilise l'IA Claude. Il faut une clé API Anthropic :</p>
+    title: '🔑 Clé IA (Google Gemini)',
+    body: `<p class="small">Pour compter les points sur une photo, l'appli utilise l'IA Gemini de Google. Il faut une clé API gratuite :</p>
       <ol class="small">
-        <li>Crée un compte sur <strong>console.anthropic.com</strong> et ajoute un peu de crédit.</li>
-        <li>Fixe une <strong>limite de dépense</strong> (Settings → Limits) pour être tranquille.</li>
-        <li>Crée une clé (API Keys) et colle-la ici.</li>
+        <li>Va sur <strong>aistudio.google.com</strong> et connecte-toi avec ton compte Google.</li>
+        <li>Menu <strong>Get API key</strong> → <strong>Create API key</strong>.</li>
+        <li>Copie la clé (elle commence par <code>AIza…</code>) et colle-la ici.</li>
       </ol>
-      <p class="small">🔒 La clé reste <strong>uniquement sur ce téléphone</strong> : elle n'est ni dans GitHub, ni dans l'export des données. Chaque photo coûte environ 0,10 à 0,30 €.</p>
+      <p class="small">🔒 La clé reste <strong>uniquement sur ce téléphone</strong> : elle n'est ni dans GitHub, ni dans l'export des données.
+      Gratuit dans la limite du quota Google (largement assez pour quelques parties). En version gratuite, Google peut utiliser les photos envoyées pour améliorer ses produits.</p>
       <label class="small" for="ai-key">Clé API</label>
-      <input id="ai-key" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? '•••••••• (déjà enregistrée)' : 'sk-ant-…'}">`,
+      <input id="ai-key" class="text" type="password" autocomplete="off" spellcheck="false" placeholder="${has ? '•••••••• (déjà enregistrée)' : 'AIza…'}">`,
     buttons: [
       ...(has ? [{ label: 'Oublier la clé', value: 'forget', danger: true }] : []),
       { label: 'Annuler', value: null },
@@ -50,7 +59,7 @@ export async function keyDialog() {
   return Boolean(getKey());
 }
 
-/** Réduit la photo aux limites du modèle et la renvoie en JPEG base64 */
+/** Réduit la photo et la renvoie en JPEG base64 */
 export async function photoToBase64(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
   const scale = Math.min(1, MAX_EDGE / Math.max(bmp.width, bmp.height), Math.sqrt(MAX_PIXELS / (bmp.width * bmp.height)));
@@ -80,60 +89,102 @@ export function busyOverlay(text) {
   return () => wrap.remove();
 }
 
-/** Message d'erreur lisible pour l'utilisateur */
-function explain(Anthropic, err) {
-  if (err instanceof Anthropic.AuthenticationError) return 'Clé API refusée : vérifie-la dans 🔑 Clé IA.';
-  if (err instanceof Anthropic.PermissionDeniedError) return "Cette clé n'a pas accès au modèle. Vérifie ton compte Anthropic.";
-  if (Anthropic.PaymentRequiredError && err instanceof Anthropic.PaymentRequiredError) return 'Crédit Anthropic insuffisant : ajoute du crédit sur console.anthropic.com.';
-  if (err instanceof Anthropic.RateLimitError) return 'Trop de demandes ou crédit épuisé : réessaie dans un moment ou vérifie ton crédit.';
-  if (err instanceof Anthropic.BadRequestError) return `Demande refusée par l'API : ${err.message}`;
-  if (err instanceof Anthropic.APIConnectionTimeoutError) return "L'analyse a pris trop de temps. Réessaie avec une photo plus nette.";
-  if (err instanceof Anthropic.APIConnectionError) return 'Pas de connexion internet.';
-  if (err instanceof Anthropic.APIError) return `Erreur de l'IA (${err.status ?? '?'}) : ${err.message}`;
-  return err.message || String(err);
+/**
+ * Convertit un schéma JSON standard vers le format « responseSchema » de Gemini
+ * (types en majuscules, pas de additionalProperties, ordre des propriétés conservé).
+ */
+export function toGeminiSchema(s) {
+  const out = { type: String(s.type).toUpperCase() };
+  if (s.description) out.description = s.description;
+  if (s.enum) out.enum = s.enum;
+  if (s.items) out.items = toGeminiSchema(s.items);
+  if (s.properties) {
+    out.properties = Object.fromEntries(Object.entries(s.properties).map(([k, v]) => [k, toGeminiSchema(v)]));
+    out.propertyOrdering = Object.keys(s.properties);
+  }
+  if (s.required) out.required = s.required;
+  return out;
 }
 
-/**
- * Envoie l'image à Claude et renvoie l'objet JSON conforme au schéma.
- * Lève une Error avec un message en français en cas de problème.
- */
-export async function analyseImage({ image, prompt, schema }) {
-  const key = getKey();
-  if (!key) throw new Error('Aucune clé IA enregistrée.');
-  let Anthropic;
+/** Message d'erreur lisible pour l'utilisateur, d'après la réponse HTTP de Google */
+export function explain(status, body) {
+  const msg = body?.error?.message || '';
+  const reason = JSON.stringify(body?.error?.details || '');
+  if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(reason + msg)) return 'Clé API refusée : vérifie-la dans 🔑 Clé IA.';
+  if (status === 401 || status === 403) return `Cette clé n'a pas accès à Gemini (${msg || status}). Vérifie-la sur aistudio.google.com.`;
+  if (status === 429) return 'Quota gratuit Gemini atteint pour le moment : réessaie dans quelques minutes (ou demain si le quota du jour est épuisé).';
+  if (status >= 500) return `Le service Gemini a un souci (${status}). Réessaie dans un moment.`;
+  return `Erreur de l'IA (${status}) : ${msg || 'inconnue'}`;
+}
+
+async function callModel(model, key, payload) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
-    ({ default: Anthropic } = await import(SDK_URL));
-  } catch {
-    throw new Error("Impossible de charger le module d'IA (pas de connexion internet ?).");
-  }
-  const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, timeout: 240_000, maxRetries: 1 });
-  let msg;
-  try {
-    msg = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'high', format: { type: 'json_schema', schema } },
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: image } },
-            { type: 'text', text: prompt },
-          ],
-        },
-      ],
+    const res = await fetch(`${API}/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify(payload),
+      signal: ctrl.signal,
     });
+    const body = await res.json().catch(() => null);
+    return { status: res.status, ok: res.ok, body };
   } catch (err) {
-    throw new Error(explain(Anthropic, err));
+    if (err.name === 'AbortError') throw new Error("L'analyse a pris trop de temps. Réessaie avec une photo plus nette.");
+    throw new Error('Pas de connexion internet (ou Gemini injoignable).');
+  } finally {
+    clearTimeout(timer);
   }
-  if (msg.stop_reason === 'refusal') throw new Error("L'IA a refusé d'analyser cette image.");
-  if (msg.stop_reason === 'max_tokens') throw new Error("La réponse de l'IA était trop longue. Réessaie.");
-  const text = msg.content.find((b) => b.type === 'text')?.text;
+}
+
+/** Extrait l'objet JSON de la réponse de generateContent (ou lève une Error en français) */
+export function readResponse(body) {
+  if (body?.promptFeedback?.blockReason) throw new Error(`Gemini a refusé d'analyser cette image (${body.promptFeedback.blockReason}).`);
+  const cand = body?.candidates?.[0];
+  if (!cand) throw new Error("Pas de réponse de l'IA. Réessaie.");
+  if (cand.finishReason === 'MAX_TOKENS') throw new Error("La réponse de l'IA était trop longue. Réessaie.");
+  if (cand.finishReason && !['STOP', 'FINISH_REASON_UNSPECIFIED'].includes(cand.finishReason)) {
+    throw new Error(`L'IA s'est arrêtée (${cand.finishReason}). Réessaie avec une autre photo.`);
+  }
+  const text = (cand.content?.parts || [])
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text)
+    .join('')
+    .trim()
+    .replace(/^```(?:json)?\s*|\s*```$/g, '');
   try {
     return JSON.parse(text);
   } catch {
     throw new Error("Réponse de l'IA illisible. Réessaie.");
   }
+}
+
+/**
+ * Envoie l'image à Gemini et renvoie l'objet JSON conforme au schéma.
+ * Lève une Error avec un message en français en cas de problème.
+ */
+export async function analyseImage({ image, prompt, schema }) {
+  const key = getKey();
+  if (!key) throw new Error('Aucune clé IA enregistrée.');
+  const payload = {
+    contents: [
+      {
+        role: 'user',
+        parts: [{ inline_data: { mime_type: 'image/jpeg', data: image } }, { text: prompt }],
+      },
+    ],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseSchema: toGeminiSchema(schema),
+      temperature: 0.2,
+    },
+  };
+
+  let r;
+  for (const model of MODELS) {
+    r = await callModel(model, key, payload);
+    if (r.status !== 404) break; // modèle retiré ou inconnu : on essaie le suivant
+  }
+  if (!r.ok) throw new Error(explain(r.status, r.body));
+  return readResponse(r.body);
 }
