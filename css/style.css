@@ -69,6 +69,14 @@ body[data-theme="tarot"] {
   --primary: #7a1f3d;
   --bar: #2b0816;
 }
+body[data-theme="sabords"] {
+  --bg: #3a2414;
+  --bg-img: url("../img/sabords.svg");
+  --bg-grad: radial-gradient(circle at 50% 10%, rgba(255, 210, 120, 0.18), rgba(0, 0, 0, 0.45) 85%);
+  --bg-size: 220px;
+  --primary: #b0702a;
+  --bar: #24150b;
+}
 body[data-theme="flip7"] {
   --bg: #12324a;
   --bg-img: url("../img/flip7.svg");
@@ -494,6 +502,11 @@ table.scores { border-collapse: collapse; width: 100%; font-variant-numeric: tab
 .theme-trains { background-color: #e8d9b5; background-image: url("../img/trains.svg"); color: #3b2414; }
 .theme-tarot { background-color: #4a1028; background-image: url("../img/tarot.svg"); }
 .theme-flip7 { background-color: #12324a; background-image: url("../img/flip7.svg"); }
+.theme-sabords { background-color: #3a2414; background-image: url("../img/sabords.svg"); }
+
+/* ---------- Mille Sabords ---------- */
+.ms-lines { margin: 12px 0 0; padding-left: 1.2em; font-size: 0.92rem; }
+.ms-lines li { margin: 2px 0; }
 
 /* ---------- Tarot ---------- */
 .choice-grid.four { grid-template-columns: repeat(4, 1fr); }

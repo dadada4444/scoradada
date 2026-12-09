@@ -7,6 +7,7 @@ import { MAP_ROUTES, CITIES, findRoute, longestPath, chainOrder } from '../js/ga
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
+import { turnScore, turnDeltas, setPoints } from '../js/games/millesabords.js';
 import { toGeminiSchema, readResponse, explain, withFallback, modelOrder } from '../js/ai.js';
 
 let ok = 0;
@@ -298,6 +299,45 @@ test('Aventuriers : bonus du plus long chemin attribué (ex æquo compris)', () 
   assert.equal(st.p[1].long, true);
   assert.equal(routeCount(st.p[1]), 3);
   assert.equal(routeCount(st.p[0]), 4);
+});
+
+// ---- Mille Sabords ----
+const MS = (card, dice, outcome = 'normal', island = 4) => ({ card, dice: { skull: 0, monkey: 0, parrot: 0, sword: 0, coin: 0, diamond: 0, ...dice }, outcome, island });
+test('Mille Sabords : séries, pièces et diamants', () => {
+  assert.deepEqual([3, 4, 5, 6, 7, 8, 9].map(setPoints), [100, 200, 500, 1000, 2000, 4000, 4000]);
+  // 3 singes (100) + 2 pièces avec la carte pièce = 3 pièces (100 + 300) ; 1 perroquet, 2 têtes de mort
+  assert.equal(turnScore(MS('coin', { monkey: 3, coin: 2, parrot: 1, skull: 2 })).mine, 500);
+  // carte diamant : 1 diamant + 1 = 2 diamants → 200
+  assert.equal(turnScore(MS('diamond', { diamond: 1, sword: 2, skull: 2, monkey: 1, parrot: 2 })).mine, 200);
+});
+test('Mille Sabords : coffre plein, capitaine, animaux', () => {
+  // 4 sabres (200) + 4 singes (200) : les 8 dés marquent → +500
+  assert.equal(turnScore(MS('witch', { sword: 4, monkey: 4 })).mine, 900);
+  // un dé isolé : pas de coffre plein
+  assert.equal(turnScore(MS('witch', { sword: 4, monkey: 3, parrot: 1 })).mine, 300);
+  // pièces/diamants isolés comptent comme utilisés : 5 sabres (500) + 1 pièce + 2 diamants (300) + coffre 500
+  assert.equal(turnScore(MS('witch', { sword: 5, coin: 1, diamond: 2 })).mine, 1300);
+  // capitaine : double
+  assert.equal(turnScore(MS('captain', { sword: 3, skull: 2, monkey: 1, parrot: 1, coin: 1 })).mine, 400);
+  // animaux : 2 singes + 2 perroquets = 4 identiques (200), + sabres 4 (200), coffre plein
+  assert.equal(turnScore(MS('animals', { monkey: 2, parrot: 2, sword: 4 })).mine, 900);
+});
+test('Mille Sabords : têtes de mort, bateau, coffre, île', () => {
+  assert.equal(turnScore(MS('coin', { skull: 3, sword: 5 })).mine, 0);
+  // carte 2 têtes de mort + 1 dé tête de mort = mort
+  assert.equal(turnScore(MS('skull2', { skull: 1, sword: 7 })).mine, 0);
+  // bateau : réussi / raté / mort
+  assert.equal(turnScore(MS('ship3', { sword: 3, skull: 2, monkey: 2, parrot: 1 })).mine, 600);
+  assert.equal(turnScore(MS('ship3', { sword: 2, skull: 1, monkey: 5 })).mine, -500);
+  assert.equal(turnScore(MS('ship2', { skull: 3, sword: 5 })).mine, -300);
+  // coffre : on garde les dés du coffre (3 singes + 1 diamant = 200), pas de coffre plein
+  assert.equal(turnScore(MS('chest', { monkey: 3, diamond: 1 }, 'dead')).mine, 200);
+  // île : 5 têtes de mort → −500 aux autres, −1000 avec le capitaine
+  assert.equal(turnScore(MS('skull1', {}, 'island', 5)).others, 500);
+  assert.equal(turnScore(MS('captain', {}, 'island', 5)).others, 1000);
+  // un score ne descend pas sous 0
+  assert.deepEqual(turnDeltas(MS('skull1', {}, 'island', 5), 0, [0, 300, 900]), [0, -300, -500]);
+  assert.deepEqual(turnDeltas(MS('ship4', { sword: 1, monkey: 7 }), 1, [0, 300, 900]), [0, -300, 0]);
 });
 
 // ---- Classement ----
