@@ -312,7 +312,7 @@ export default {
   theme: 'sabords',
   color: '#b8862b',
   min: 2,
-  max: 5,
+  max: 8,
   rule: 'max',
   blurb: `Dés de pirates · premier à ${TARGET} points`,
   init: () => ({ turns: [], draft: blankTurn() }),
