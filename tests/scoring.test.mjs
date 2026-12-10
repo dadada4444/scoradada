@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { roundScore, bonusPoints } from '../js/games/skullking.js';
 import { expected, excludedCards, points, ROUNDS } from '../js/games/barbu.js';
-import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount, buildVerifyPrompt, buildVerifySchema, applyVerification } from '../js/games/ttr.js';
+import { detail, aggregateRoutes, buildSchema, buildPrompt, countsOf, availableRoutes, updateLongest, routeCount, buildVerifyPrompt, buildVerifySchema, applyVerification, sameColorIds } from '../js/games/ttr.js';
 import { MAP_ROUTES, CITIES, findRoute, longestPath, chainOrder } from '../js/games/ttr-map.js';
 import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
@@ -299,6 +299,19 @@ test('Aventuriers : bonus du plus long chemin attribué (ex æquo compris)', () 
   assert.equal(st.p[1].long, true);
   assert.equal(routeCount(st.p[1]), 3);
   assert.equal(routeCount(st.p[0]), 4);
+});
+
+test('Aventuriers : routes imprimées dans la couleur du joueur signalées', () => {
+  const R = (a, b) => findRoute(a, b).id;
+  assert.equal(MAP_ROUTES.filter((r) => r.colors.length !== (r.double ? 2 : 1)).length, 0);
+  assert.deepEqual(findRoute('Bruxelles', 'Paris').colors, ['red', 'yellow']);
+  const p = { list: [R('Bruxelles', 'Paris'), R('Brest', 'Paris'), R('Amsterdam', 'Essen'), R('Sarajevo', 'Zagrab')] };
+  assert.deepEqual(sameColorIds(p, 'rouge'), [R('Bruxelles', 'Paris'), R('Sarajevo', 'Zagrab')]);
+  assert.deepEqual(sameColorIds(p, 'jaune'), [R('Bruxelles', 'Paris'), R('Amsterdam', 'Essen')]);
+  assert.deepEqual(sameColorIds(p, 'noir'), [R('Brest', 'Paris')]);
+  p.sameOk = [R('Brest', 'Paris')];
+  assert.deepEqual(sameColorIds(p, 'noir'), []);
+  assert.deepEqual(sameColorIds(p, null), []);
 });
 
 // ---- Mille Sabords ----

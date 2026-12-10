@@ -375,6 +375,16 @@ function longestHtml(st, i) {
     <span class="small">${mine.cities.map(esc).join(' → ')}</span><br><span class="small">${verdict}</span></p>`;
 }
 
+/**
+ * Routes de la liste dont une voie est imprimée dans la couleur des wagons du joueur.
+ * L'IA confond souvent une voie vide de cette couleur avec des wagons : on les signale (sauf celles déjà confirmées ✓).
+ */
+export function sameColorIds(p, colorId) {
+  const en = colorOf(colorId)?.en;
+  if (!en || !Array.isArray(p.list)) return [];
+  return p.list.filter((id) => ROUTE_BY_ID.get(id)?.colors.includes(en) && !(p.sameOk || []).includes(id));
+}
+
 /** Routes que la vérification a retirées : on peut les remettre d'un geste si elle s'est trompée */
 function removedHtml(p) {
   const ids = (p.removed || []).filter((id) => ROUTE_BY_ID.has(id) && !(p.list || []).includes(id));
@@ -402,6 +412,11 @@ function routeListHtml(st, i) {
       .join('');
     return opts ? `<optgroup label="${esc(city)}">${opts}</optgroup>` : '';
   }).join('');
+  const col = colorOf(st.colors?.[i]);
+  const same = sameColorIds(p, st.colors?.[i]);
+  const sameNote = same.length
+    ? `<p class="check bad small">⚠️ ${plural(same.length, 'route')} imprimée${same.length > 1 ? 's' : ''} en <strong>${esc(col.label.toLowerCase())}</strong>, la couleur de tes wagons : regarde sur le plateau s'il y a vraiment des wagons dessus (une voie vide de ta couleur se confond facilement). ✓ pour confirmer, ✕ pour retirer.</p>`
+    : '';
   const blocks = chainOrder(p.list);
   const items = blocks
     .map((b, k) => {
@@ -414,8 +429,11 @@ function routeListHtml(st, i) {
         b.steps
           .map(
             (r, j) => {
-              const unsure = (p.doubt || []).includes(r.id);
-              return `<li class="row-item route-item${j > 0 && b.steps[j - 1].to !== r.from ? ' route-jump' : ''}${unsure ? ' route-doubt' : ''}"><span>${unsure ? '❓ ' : ''}${esc(r.from)} → ${esc(r.to)} <span class="muted small">${plural(r.len, 'wagon')}${unsure ? ' · à vérifier' : ''}</span></span>
+              const doubt = (p.doubt || []).includes(r.id);
+              const sameCol = same.includes(r.id);
+              const unsure = doubt || sameCol;
+              const why = [sameCol ? `voie ${col.label.toLowerCase()} imprimée` : '', doubt ? 'à vérifier' : ''].filter(Boolean).join(' · ');
+              return `<li class="row-item route-item${j > 0 && b.steps[j - 1].to !== r.from ? ' route-jump' : ''}${sameCol ? ' route-same' : doubt ? ' route-doubt' : ''}"><span>${sameCol ? '⚠️ ' : doubt ? '❓ ' : ''}${esc(r.from)} → ${esc(r.to)} <span class="muted small">${plural(r.len, 'wagon')}${why ? ` · ${why}` : ''}</span></span>
         <span class="route-pts"><strong>${r.pts} pt${r.pts > 1 ? 's' : ''}</strong>
         ${unsure ? `<button type="button" class="icon-btn" data-act="tt-route-ok" data-id="${esc(r.id)}" aria-label="Confirmer ${esc(r.from)} – ${esc(r.to)}">✓</button>` : ''}
         <button type="button" class="icon-btn danger" data-act="tt-route-del" data-id="${esc(r.id)}" aria-label="Retirer ${esc(r.from)} – ${esc(r.to)}">✕</button></span></li>`;
@@ -428,6 +446,7 @@ function routeListHtml(st, i) {
   return `${p.ai ? '<p class="muted small">🤖 Liste pré-remplie par l\'IA : compare-la au plateau, retire ✕ les routes en trop et ajoute celles qui manquent.</p>' : ''}
     ${longestHtml(st, i)}
     ${removedHtml(p)}
+    ${sameNote}
     <ul class="rows route-list">${items || '<li class="row-item muted small">Aucune route pour l\'instant.</li>'}</ul>
     <label class="sr-only" for="tt-add">Ajouter une route</label>
     <select id="tt-add" class="route-add" data-change="tt-route-add">
@@ -528,6 +547,7 @@ export function summaryHtml(players, colors, agg, result, placed = []) {
         a.empty?.length ? `écartée(s) car sans wagons visibles : ${a.empty.join(', ')}` : '',
         a.removed?.length ? `retirée(s) à la vérification (pas de wagons en plastique) : ${a.removed.join(', ')}` : '',
         a.doubt?.length ? `${a.doubt.length} route(s) à vérifier, marquée(s) ❓ dans la liste` : '',
+        sameColorIds({ list: a.list }, colors[i]).length ? `${sameColorIds({ list: a.list }, colors[i]).length} route(s) imprimée(s) dans sa couleur, marquée(s) ⚠️ dans la liste` : '',
         a.rawStations > STATIONS ? `${a.rawStations} gares vues, ramené à ${STATIONS}` : '',
       ].filter(Boolean);
       return `<li class="row-item ai-sum"><span>${swatch(col, 'mini')}<strong>${esc(pl.name)}</strong><br>
@@ -591,6 +611,7 @@ const actions = {
   'tt-route-ok'(el) {
     const p = player();
     p.doubt = (p.doubt || []).filter((id) => id !== el.dataset.id);
+    p.sameOk = [...new Set([...(p.sameOk || []), el.dataset.id])];
     save();
   },
   'tt-route-del'(el) {
@@ -706,6 +727,7 @@ const actions = {
       p.list = [...a.list];
       p.doubt = [...a.doubt];
       p.removed = [...(a.removed || [])];
+      p.sameOk = [];
       p.r = countsOf(p.list);
       p.gares = a.stations;
       p.ai = { at: new Date().toISOString() };
