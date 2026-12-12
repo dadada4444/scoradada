@@ -86,6 +86,17 @@ body[data-theme="flip7"] {
   --bar: #0a1e2e;
 }
 
+body[data-theme="forge"] {
+  --bg: #16335f;
+  --bg-img: url("../img/dice.svg");
+  --bg-grad: radial-gradient(circle at 50% 10%, rgba(255, 214, 110, 0.2), rgba(0, 0, 0, 0.4) 85%);
+  --bg-size: 220px;
+  --primary: #c98a12;
+  --primary-ink: #1d1400;
+  --link: #7a5200;
+  --bar: #0c1e3a;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -502,6 +513,7 @@ table.scores { border-collapse: collapse; width: 100%; font-variant-numeric: tab
 .theme-trains { background-color: #e8d9b5; background-image: url("../img/trains.svg"); color: #3b2414; }
 .theme-tarot { background-color: #4a1028; background-image: url("../img/tarot.svg"); }
 .theme-flip7 { background-color: #12324a; background-image: url("../img/flip7.svg"); }
+.theme-forge { background-color: #16335f; background-image: url("../img/dice.svg"); }
 .theme-sabords { background-color: #3a2414; background-image: url("../img/sabords.svg"); }
 
 /* ---------- Mille Sabords ---------- */
@@ -694,3 +706,12 @@ input.text {
 .removed-box { margin: 6px 0 10px; padding: 6px 10px; border: 1px dashed var(--line); border-radius: 10px; }
 .removed-box summary { cursor: pointer; font-weight: 600; }
 .small-btn { padding: 6px 10px; font-size: .85rem; width: auto; }
+
+/* ---------- Dice Forge ---------- */
+.df-modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.df-modes .choice { padding: 8px 6px; font-size: 0.9rem; min-height: 48px; }
+.df-photos { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 4px 0 10px; margin-bottom: 10px; }
+.df-photos h4 { margin: 8px 0 4px; }
+.df-table td { padding: 4px 6px; }
+.df-table th[scope="row"] { white-space: normal; min-width: 110px; }
+.df-table input.df-cell { width: 76px; min-height: 42px; padding: 6px 8px; }

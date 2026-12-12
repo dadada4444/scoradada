@@ -8,6 +8,7 @@ import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
 import { turnScore, turnDeltas, setPoints } from '../js/games/millesabords.js';
+import { detail as dfDetail, fromAi as dfFromAi, table as dfTable, roundsFor, buildSchema as dfSchema } from '../js/games/diceforge.js';
 import { toGeminiSchema, readResponse, explain, withFallback, modelOrder } from '../js/ai.js';
 
 let ok = 0;
@@ -351,6 +352,35 @@ test('Mille Sabords : têtes de mort, bateau, coffre, île', () => {
   // un score ne descend pas sous 0
   assert.deepEqual(turnDeltas(MS('skull1', {}, 'island', 5), 0, [0, 300, 900]), [0, -300, -500]);
   assert.deepEqual(turnDeltas(MS('ship4', { sword: 1, monkey: 7 }), 1, [0, 300, 900]), [0, -300, 0]);
+});
+
+// ---- Dice Forge ----
+test('DF piste + jetons + cartes', () => assert.equal(dfDetail({ track: '45', tokens: '1', cards: '38' }).total, 183));
+test('DF Titans compté seulement en mode titans', () => {
+  assert.equal(dfDetail({ track: '10', titan: '-6' }, 'titans').total, 4);
+  assert.equal(dfDetail({ track: '10', titan: '-6' }, 'base').total, 10);
+});
+test('DF total direct prioritaire', () => {
+  const d = dfDetail({ track: '45', cards: '10', direct: '150' });
+  assert.equal(d.total, 150);
+  assert.equal(d.computed, 55);
+});
+test('DF champs vides = 0', () => assert.equal(dfDetail({}).total, 0));
+test('DF manches', () => assert.deepEqual([2, 3, 4].map(roundsFor), [9, 10, 9]));
+test('DF réponse IA', () => {
+  const v = dfFromAi({ track_points: 72, tokens_100: 1, cards: [{ name: 'Hydre', points: 26 }, { name: 'Coffre', points: 2 }], warnings: [] }, 'base');
+  assert.deepEqual([v.track, v.tokens, v.cards], ['72', '1', '28']);
+  assert.equal(v.warnings.length, 0);
+  const w = dfFromAi({ track_points: null, tokens_100: 0, cards: [], warnings: [] }, 'titans');
+  assert.equal(w.track, '');
+  assert.equal(w.warnings.length, 2);
+  assert.ok(toGeminiSchema(dfSchema('titans')).properties.titan_points);
+});
+test('DF tableau', () => {
+  const t = dfTable({ state: { mode: 'titans', p: [{ track: '50', tokens: '1', cards: '20', titan: '3', direct: '' }, { track: '90', direct: '100' }] } });
+  assert.deepEqual(t.totals, [173, 100]);
+  assert.equal(t.rows.length, 5);
+  assert.equal(t.head, 'Rébellion – Titans');
 });
 
 // ---- Classement ----

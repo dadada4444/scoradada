@@ -90,7 +90,7 @@ function gameItem(g) {
     ${
       isOpen
         ? `<div class="game-item-body">
-            ${g.table ? detailTable(g.players, g.table, info.id === 'ttr' ? 'Points' : 'Manche') : ''}
+            ${g.table ? detailTable(g.players, g.table, g.table.head || (info.id === 'ttr' ? 'Points' : 'Manche')) : ''}
             <button type="button" class="btn ghost danger block" data-act="res-del" data-id="${g.id}">🗑 Supprimer cette partie</button>
           </div>`
         : ''

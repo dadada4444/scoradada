@@ -1,6 +1,6 @@
 // Service worker : permet d'utiliser l'appli sans connexion internet.
 // Pensez à changer VERSION à chaque mise à jour importante.
-const VERSION = 'scoradada-v20';
+const VERSION = 'scoradada-v21';
 
 const ASSETS = [
   './',
@@ -20,6 +20,7 @@ const ASSETS = [
   'js/games/tarot.js',
   'js/games/flip7.js',
   'js/games/millesabords.js',
+  'js/games/diceforge.js',
   'js/pages/partie.js',
   'js/pages/results.js',
   'js/pages/players.js',

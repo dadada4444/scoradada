@@ -58,7 +58,7 @@ export function scoreboard(cur, totals, rule, tbl) {
     <ol class="board" data-out="board">${boardList(cur.players, totals, rule)}</ol>
     ${rule === 'min' ? '<p class="muted small">Le plus petit score gagne.</p>' : ''}
     ${hasDetail ? `<button type="button" class="link" data-act="ui-detail" aria-expanded="${showDetail}">${showDetail ? '▲ Masquer' : '▼ Voir'} le détail des manches</button>` : ''}
-    ${hasDetail && showDetail ? `<div data-out="detail">${detailTable(cur.players, tbl)}</div>` : ''}
+    ${hasDetail && showDetail ? `<div data-out="detail">${detailTable(cur.players, tbl, tbl.head || 'Manche')}</div>` : ''}
   </section>`;
 }
 
