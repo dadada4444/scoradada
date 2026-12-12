@@ -715,3 +715,14 @@ input.text {
 .df-table td { padding: 4px 6px; }
 .df-table th[scope="row"] { white-space: normal; min-width: 110px; }
 .df-table input.df-cell { width: 76px; min-height: 42px; padding: 6px 8px; }
+.df-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; margin: 8px 0; }
+.df-cardtile { margin: 0; position: relative; display: grid; gap: 4px; justify-items: center; background: var(--soft); border-radius: 10px; padding: 6px 4px; }
+.df-cardtile img, .df-noimg { width: 100%; height: 96px; object-fit: contain; border-radius: 6px; display: grid; place-items: center; font-size: 2rem; }
+.df-cardtile figcaption { display: grid; justify-items: center; gap: 2px; width: 100%; }
+.df-cardtile strong { font-size: 1.2rem; }
+input.df-cardpts { width: 100%; min-height: 40px; padding: 4px; text-align: center; font-weight: 800; font-size: 1.1rem; }
+.df-cardname { font-size: 0.7rem; color: var(--muted); text-align: center; line-height: 1.15; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.df-carddel { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: var(--bad); color: #fff; font-weight: 700; cursor: pointer; line-height: 1; padding: 0; }
+.df-cardadd { border: 2px dashed var(--line); background: transparent; border-radius: 10px; font: inherit; font-weight: 700; color: var(--muted); cursor: pointer; min-height: 150px; }
+.modal .df-cards { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.modal .df-cardtile img, .modal .df-noimg { height: 80px; }

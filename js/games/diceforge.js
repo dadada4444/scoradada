@@ -68,6 +68,7 @@ Read the player's Glory Points:
 1. "track_points": the position of the player's marker on the Glory Point track of their Hero Inventory (0 to 99). If the track is split into a tens track and a units track, the value is tens × 10 + units. null if not visible.
 2. "tokens_100": how many "100" Glory Point tokens the player has (each is worth 100 points). 0 if none is visible.
 3. "cards": every Heroic Feat card (exploit card) the player owns, with the Glory Points printed on it (the number in the laurel / glory symbol, NOT the cost in Sun or Moon shards). A card visible on several photos must be listed only once, but the player may own several copies of the same card: list each physical card. Use 0 for a card that shows no Glory Points.
+   For each card also give "photo" (the number of the photo where the card is best visible, starting at 1) and "box_2d": the box of the whole card in that photo as [ymin, xmin, ymax, xmax], normalized from 0 to 1000.
 ${mode === 'titans' ? '4. "titan_points": if the Titans board is visible, the points given by this player\'s Allegiance token: positive if it is in the loyalty zone, negative in the rebellion zone. null if you cannot tell.\n' : ''}If something is blurry, hidden, cut off or uncertain, say so in "warnings" (in French).`;
 }
 
@@ -79,8 +80,13 @@ export function buildSchema(mode) {
       type: 'array',
       items: {
         type: 'object',
-        properties: { name: { type: 'string', description: 'Card name or short description (French if possible)' }, points: { type: 'integer' } },
-        required: ['name', 'points'],
+        properties: {
+          name: { type: 'string', description: 'Card name or short description (French if possible)' },
+          points: { type: 'integer' },
+          photo: { type: 'integer', description: 'Photo number (1-based) where the card is best visible' },
+          box_2d: { type: 'array', items: { type: 'integer' }, description: '[ymin, xmin, ymax, xmax] normalized 0-1000' },
+        },
+        required: ['name', 'points', 'photo', 'box_2d'],
       },
     },
     warnings: { type: 'array', items: { type: 'string' } },
@@ -92,7 +98,12 @@ export function buildSchema(mode) {
 /** Transforme la réponse de l'IA en valeurs pour les champs du joueur */
 export function fromAi(result, mode) {
   const cards = (Array.isArray(result.cards) ? result.cards : [])
-    .map((c) => ({ name: String(c.name || 'Carte').slice(0, 60), points: Math.max(0, Math.round(Number(c.points) || 0)) }));
+    .map((c) => ({
+      name: String(c.name || 'Carte').slice(0, 60),
+      points: Math.max(0, Math.round(Number(c.points) || 0)),
+      photo: Math.round(Number(c.photo) || 1) - 1,
+      box: Array.isArray(c.box_2d) && c.box_2d.length === 4 && c.box_2d.every((v) => Number.isFinite(Number(v))) ? c.box_2d.map(Number) : null,
+    }));
   const warnings = [...(Array.isArray(result.warnings) ? result.warnings.map(String) : [])];
   let track = Number.isFinite(result.track_points) ? Math.round(result.track_points) : null;
   if (track !== null && (track < 0 || track > 99)) {
@@ -111,6 +122,68 @@ export function fromAi(result, mode) {
     cardList: cards,
     warnings,
   };
+}
+
+/** Rectangle en pixels d'une boîte Gemini [ymin, xmin, ymax, xmax] (0-1000), avec une petite marge */
+export function boxToRect(box, w, h, pad = 0.02) {
+  if (!Array.isArray(box) || box.length !== 4) return null;
+  let [y0, x0, y1, x1] = box.map((v) => Math.max(0, Math.min(1000, Number(v))) / 1000);
+  if (y1 < y0) [y0, y1] = [y1, y0];
+  if (x1 < x0) [x0, x1] = [x1, x0];
+  if (y1 - y0 < 0.01 || x1 - x0 < 0.01) return null;
+  y0 = Math.max(0, y0 - pad);
+  x0 = Math.max(0, x0 - pad);
+  y1 = Math.min(1, y1 + pad);
+  x1 = Math.min(1, x1 + pad);
+  return { x: Math.round(x0 * w), y: Math.round(y0 * h), w: Math.round((x1 - x0) * w), h: Math.round((y1 - y0) * h) };
+}
+
+/** Découpe la miniature de chaque carte dans les photos (petit JPEG gardé avec la partie) */
+async function cropCards(cards, list) {
+  const imgs = await Promise.all(
+    list.map(
+      (sh) =>
+        new Promise((res) => {
+          const im = new Image();
+          im.onload = () => res(im);
+          im.onerror = () => res(null);
+          im.src = `data:image/jpeg;base64,${sh.data}`;
+        }),
+    ),
+  );
+  for (const c of cards) {
+    const im = imgs[c.photo] || (list.length === 1 ? imgs[0] : null);
+    const r = im && boxToRect(c.box, im.naturalWidth, im.naturalHeight);
+    delete c.box;
+    delete c.photo;
+    if (!r) continue;
+    const scale = Math.min(1, 160 / r.h, 120 / r.w);
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(r.w * scale));
+    cv.height = Math.max(1, Math.round(r.h * scale));
+    cv.getContext('2d').drawImage(im, r.x, r.y, r.w, r.h, 0, 0, cv.width, cv.height);
+    c.img = cv.toDataURL('image/jpeg', 0.72);
+  }
+  return cards;
+}
+
+const cardSum = (list) => list.reduce((s, c) => s + (Number(c.points) || 0), 0);
+
+/** Miniatures des cartes avec leur nombre de points (modifiable si `edit`) */
+function cardGrid(list, i, edit) {
+  return `<div class="df-cards">${list
+    .map(
+      (c, k) => `<figure class="df-cardtile">
+        ${c.img ? `<img src="${c.img}" alt="${esc(c.name)}">` : `<span class="df-noimg" aria-hidden="true">🃏</span>`}
+        <figcaption>${
+          edit
+            ? `<input class="df-cardpts" type="text" inputmode="numeric" value="${esc(c.points)}" data-input="df-cardpts" data-i="${i}" data-k="${k}" aria-label="${esc(c.name)} : points">
+              <button type="button" class="df-carddel" data-act="df-card-del" data-i="${i}" data-k="${k}" aria-label="Retirer ${esc(c.name)}">✕</button>`
+            : `<strong>${c.points}</strong>`
+        }<span class="df-cardname">${esc(c.name)}</span></figcaption>
+      </figure>`,
+    )
+    .join('')}${edit ? `<button type="button" class="df-cardadd" data-act="df-card-add" data-i="${i}">➕<br>Carte</button>` : ''}</div>`;
 }
 
 /** Photos en attente, par joueur (en mémoire seulement, pas dans la sauvegarde) */
@@ -168,10 +241,13 @@ function playerCard(c) {
   const p = st.p[i];
   const name = c.players[i].name;
   const d = detail(p, st.mode);
-  const cards = Array.isArray(p.cardList) && p.cardList.length
-    ? `<details class="ai-found"><summary>${plural(p.cardList.length, 'carte')} lue${p.cardList.length > 1 ? 's' : ''} par l'IA</summary>
-        <ul>${p.cardList.map((k) => `<li>${esc(k.name)} : ${k.points}</li>`).join('')}</ul></details>`
-    : '';
+  const list = Array.isArray(p.cardList) ? p.cardList : null;
+  const sum = list ? cardSum(list) : 0;
+  const cards = list
+    ? `<h4>🃏 Cartes exploit <span class="muted small">(touche un nombre pour le corriger)</span></h4>
+      ${cardGrid(list, i, true)}
+      <p class="muted small" data-out="df-cardsum">${plural(list.length, 'carte')} · somme : <strong>${sum} pts</strong>${toNum(p.cards) !== sum ? ` <span class="bad-text">(le tableau indique ${toNum(p.cards)})</span>` : ''}</p>`
+    : `<button type="button" class="link" data-act="df-card-add" data-i="${i}">🃏 Saisir les cartes une par une</button>`;
   const warn = (p.warnings || []).length ? `<div class="check bad">⚠️ ${p.warnings.map(esc).join('<br>')}</div>` : '';
   return `<section class="panel" id="df-card">
     <h3 class="with-avatar">${avatar(name)} ${esc(name)}</h3>
@@ -224,6 +300,33 @@ const actions = {
     p[el.dataset.f] = el.value.slice(0, 8);
     save();
   },
+  'df-cardpts'(el) {
+    const i = Number(el.dataset.i);
+    const p = cur().state.p[i];
+    const card = p?.cardList?.[Number(el.dataset.k)];
+    if (!card) return;
+    card.points = toNum(el.value);
+    p.cards = String(cardSum(p.cardList));
+    save();
+    const cell = document.querySelector(`[data-input="df-cell"][data-f="cards"][data-i="${i}"]`);
+    if (cell) cell.value = p.cards;
+  },
+  'df-card-del'(el) {
+    const p = cur().state.p[Number(el.dataset.i)];
+    p.cardList.splice(Number(el.dataset.k), 1);
+    p.cards = String(cardSum(p.cardList));
+    save();
+  },
+  'df-card-add'(el) {
+    const p = cur().state.p[Number(el.dataset.i)];
+    (p.cardList ||= []).push({ name: 'Carte ajoutée', points: 0 });
+    p.cards = String(cardSum(p.cardList));
+    save();
+    setTimeout(() => {
+      const inputs = document.querySelectorAll(`.df-cardpts[data-i="${el.dataset.i}"]`);
+      inputs[inputs.length - 1]?.select();
+    }, 0);
+  },
   'df-tokens'(el) {
     const p = cur().state.p[cur().state.sel];
     p.tokens = String(bump(el, toNum(p.tokens), 0, 9));
@@ -275,6 +378,11 @@ const actions = {
     }
     close();
     const v = fromAi(result, mode);
+    try {
+      await cropCards(v.cardList, list);
+    } catch {
+      /* pas de miniatures : les nombres restent affichés */
+    }
     const d = detail({ ...v, direct: '' }, mode);
     const ok = await showModal({
       title: `🤖 Points de ${esc(name)}`,
@@ -282,7 +390,7 @@ const actions = {
         <p>Piste de gloire : <strong>${v.track === '' ? '?' : v.track}</strong></p>
         <p>Jetons 100 : <strong>${v.tokens}</strong> → ${d.tokens} pts</p>
         <p>Cartes exploit : <strong>${d.cards} pts</strong> (${plural(v.cardList.length, 'carte')})</p>
-        ${v.cardList.length ? `<ul>${v.cardList.map((k) => `<li>${esc(k.name)} : ${k.points}</li>`).join('')}</ul>` : ''}
+        ${v.cardList.length ? cardGrid(v.cardList, i, false) : ''}
         ${mode === 'titans' ? `<p>Allégeance Titans : <strong>${v.titan === '' ? '?' : v.titan}</strong></p>` : ''}
         <p class="big">Total : <strong>${d.total} pts</strong></p>
         ${v.warnings.length ? `<p class="check bad">⚠️ ${v.warnings.map(esc).join('<br>')}</p>` : ''}
@@ -312,6 +420,7 @@ const actions = {
       : 'Le tableau est vérifié ? La partie va être enregistrée.';
     if (!(await confirmBox(msg, { ok: 'Terminer' }))) return;
     shots = {};
+    c.state.p.forEach((p) => (p.cardList = null)); // les miniatures ne sont pas gardées dans l'historique
     await finishGame(c, totals(c), table(c), 'max', ctx);
     return false;
   },

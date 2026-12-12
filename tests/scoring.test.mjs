@@ -8,7 +8,7 @@ import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
 import { turnScore, turnDeltas, setPoints } from '../js/games/millesabords.js';
-import { detail as dfDetail, fromAi as dfFromAi, table as dfTable, roundsFor, buildSchema as dfSchema } from '../js/games/diceforge.js';
+import { detail as dfDetail, boxToRect, fromAi as dfFromAi, table as dfTable, roundsFor, buildSchema as dfSchema } from '../js/games/diceforge.js';
 import { toGeminiSchema, readResponse, explain, withFallback, modelOrder } from '../js/ai.js';
 
 let ok = 0;
@@ -375,6 +375,14 @@ test('DF réponse IA', () => {
   assert.equal(w.track, '');
   assert.equal(w.warnings.length, 2);
   assert.ok(toGeminiSchema(dfSchema('titans')).properties.titan_points);
+});
+test('DF découpe des cartes', () => {
+  assert.deepEqual(boxToRect([200, 100, 600, 300], 1000, 500, 0), { x: 100, y: 100, w: 200, h: 200 });
+  assert.deepEqual(boxToRect([600, 300, 200, 100], 1000, 500, 0), { x: 100, y: 100, w: 200, h: 200 });
+  assert.equal(boxToRect([0, 0, 1, 1], 1000, 500), null);
+  assert.equal(boxToRect(null, 1000, 500), null);
+  const v = dfFromAi({ tokens_100: 0, cards: [{ name: 'A', points: 5, photo: 2, box_2d: [1, 2, 300, 400] }], warnings: [] }, 'base');
+  assert.deepEqual([v.cardList[0].photo, v.cardList[0].box], [1, [1, 2, 300, 400]]);
 });
 test('DF tableau', () => {
   const t = dfTable({ state: { mode: 'titans', p: [{ track: '50', tokens: '1', cards: '20', titan: '3', direct: '' }, { track: '90', direct: '100' }] } });
