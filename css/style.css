@@ -739,3 +739,7 @@ input.df-cardpts { width: 100%; min-height: 40px; padding: 4px; text-align: cent
 .df-cardtotal { text-align: center; font-size: 1.05rem; margin: 4px 0 10px; }
 .df-tilesum { white-space: nowrap; }
 .modal .df-tilesum { font-size: 0.9rem; padding: 1px 5px; }
+.photo-btns { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; margin-top: 12px; }
+.photo-btns .file-btn { margin-top: 0; display: flex; align-items: center; justify-content: center; }
+.ai-panel .photo-btns + .btn { margin-top: 10px; }
+.photo-btns .btn { margin: 0; }

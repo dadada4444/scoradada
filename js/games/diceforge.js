@@ -227,8 +227,12 @@ function photoBlock(c, i) {
       .map((sh, k) => `<li><img src="data:image/jpeg;base64,${sh.data}" alt="Photo ${k + 1}">
         <button type="button" class="shot-del" data-act="df-shot-del" data-i="${i}" data-k="${k}" aria-label="Retirer la photo ${k + 1}">✕</button></li>`)
       .join('')}</ul>` : ''}
-    ${list.length < MAX_PHOTOS ? `<label class="btn ${list.length ? '' : 'primary'} block file-btn">📸 ${list.length ? 'Ajouter une photo' : `Photos de ${esc(name)}`}
-      <input type="file" accept="image/*" multiple data-change="df-photo" data-i="${i}" hidden></label>` : ''}
+    ${list.length < MAX_PHOTOS ? `<div class="photo-btns">
+      <label class="btn ${list.length ? '' : 'primary'} file-btn">📷 ${list.length ? 'Autre photo' : 'Prendre une photo'}
+        <input type="file" accept="image/*" capture="environment" data-change="df-photo" data-i="${i}" hidden></label>
+      <label class="btn file-btn">🖼️ Galerie
+        <input type="file" accept="image/*" multiple data-change="df-photo" data-i="${i}" hidden></label>
+    </div>` : ''}
     ${list.length ? `<button type="button" class="btn primary block" data-act="df-analyse" data-i="${i}">🤖 Compter les points (${plural(list.length, 'photo')})</button>` : ''}
     <button type="button" class="link" data-act="df-key">🔑 Clé IA${getKey() ? ' (enregistrée)' : ' (à configurer)'}</button>
   </div>`;

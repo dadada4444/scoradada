@@ -295,8 +295,12 @@ function photoPanel(cur) {
           ? `${shotsHtml()}
             ${
               shots.length < MAX_PHOTOS
-                ? `<label class="btn ${shots.length ? '' : 'primary'} block file-btn">📸 ${shots.length ? 'Ajouter une autre photo' : 'Prendre / choisir une photo du plateau'}
-                    <input type="file" accept="image/*" multiple data-change="tt-photo" hidden></label>`
+                ? `<div class="photo-btns">
+                    <label class="btn ${shots.length ? '' : 'primary'} file-btn">📷 ${shots.length ? 'Autre photo' : 'Prendre une photo'}
+                      <input type="file" accept="image/*" capture="environment" data-change="tt-photo" hidden></label>
+                    <label class="btn file-btn">🖼️ Galerie
+                      <input type="file" accept="image/*" multiple data-change="tt-photo" hidden></label>
+                  </div>`
                 : ''
             }
             ${
