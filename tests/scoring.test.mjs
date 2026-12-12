@@ -8,7 +8,7 @@ import { takerScore, donneScores, contractResult } from '../js/games/tarot.js';
 import { handDetail, handScore, deckIssues, totals as f7Totals } from '../js/games/flip7.js';
 import { ranking, winnersOf } from '../js/games/common.js';
 import { turnScore, turnDeltas, setPoints } from '../js/games/millesabords.js';
-import { detail as dfDetail, boxToRect, fromAi as dfFromAi, table as dfTable, roundsFor, buildSchema as dfSchema } from '../js/games/diceforge.js';
+import { detail as dfDetail, boxToRect, cardSum as dfCardSum, fromAi as dfFromAi, table as dfTable, roundsFor, buildSchema as dfSchema } from '../js/games/diceforge.js';
 import { toGeminiSchema, readResponse, explain, withFallback, modelOrder } from '../js/ai.js';
 
 let ok = 0;
@@ -383,6 +383,12 @@ test('DF découpe des cartes', () => {
   assert.equal(boxToRect(null, 1000, 500), null);
   const v = dfFromAi({ tokens_100: 0, cards: [{ name: 'A', points: 5, photo: 2, box_2d: [1, 2, 300, 400] }], warnings: [] }, 'base');
   assert.deepEqual([v.cardList[0].photo, v.cardList[0].box], [1, [1, 2, 300, 400]]);
+});
+test('DF exemplaires regroupés et score par carte', () => {
+  const v = dfFromAi({ tokens_100: 0, cards: [{ name: 'Coffre', points: 2, count: 2 }, { name: 'coffre ', points: 2, count: 1 }, { name: 'Hydre', points: 26, count: 1 }], warnings: [] }, 'base');
+  assert.deepEqual(v.cardList.map((c) => [c.name, c.qty]), [['Coffre', 3], ['Hydre', 1]]);
+  assert.equal(v.cards, '32');
+  assert.equal(dfCardSum([{ points: 5 }, { points: 4, qty: 3 }]), 17);
 });
 test('DF tableau', () => {
   const t = dfTable({ state: { mode: 'titans', p: [{ track: '50', tokens: '1', cards: '20', titan: '3', direct: '' }, { track: '90', direct: '100' }] } });

@@ -67,7 +67,7 @@ export function buildPrompt(mode, photos = 1) {
 Read the player's Glory Points:
 1. "track_points": the position of the player's marker on the Glory Point track of their Hero Inventory (0 to 99). If the track is split into a tens track and a units track, the value is tens × 10 + units. null if not visible.
 2. "tokens_100": how many "100" Glory Point tokens the player has (each is worth 100 points). 0 if none is visible.
-3. "cards": every Heroic Feat card (exploit card) the player owns, with the Glory Points printed on it (the number in the laurel / glory symbol, NOT the cost in Sun or Moon shards). A card visible on several photos must be listed only once, but the player may own several copies of the same card: list each physical card. Use 0 for a card that shows no Glory Points.
+3. "cards": every Heroic Feat card (exploit card) the player owns, with the Glory Points printed on it (the number in the laurel / glory symbol, NOT the cost in Sun or Moon shards). List each DIFFERENT card once, with "count" = how many copies of it the player owns (a card visible on several photos is still one copy). "points" is the Glory Points of ONE copy. Use 0 for a card that shows no Glory Points.
    For each card also give "photo" (the number of the photo where the card is best visible, starting at 1) and "box_2d": the box of the whole card in that photo as [ymin, xmin, ymax, xmax], normalized from 0 to 1000.
 ${mode === 'titans' ? '4. "titan_points": if the Titans board is visible, the points given by this player\'s Allegiance token: positive if it is in the loyalty zone, negative in the rebellion zone. null if you cannot tell.\n' : ''}If something is blurry, hidden, cut off or uncertain, say so in "warnings" (in French).`;
 }
@@ -82,11 +82,12 @@ export function buildSchema(mode) {
         type: 'object',
         properties: {
           name: { type: 'string', description: 'Card name or short description (French if possible)' },
-          points: { type: 'integer' },
+          points: { type: 'integer', description: 'Glory Points of one copy' },
+          count: { type: 'integer', description: 'Number of copies owned' },
           photo: { type: 'integer', description: 'Photo number (1-based) where the card is best visible' },
           box_2d: { type: 'array', items: { type: 'integer' }, description: '[ymin, xmin, ymax, xmax] normalized 0-1000' },
         },
-        required: ['name', 'points', 'photo', 'box_2d'],
+        required: ['name', 'points', 'count', 'photo', 'box_2d'],
       },
     },
     warnings: { type: 'array', items: { type: 'string' } },
@@ -97,13 +98,20 @@ export function buildSchema(mode) {
 
 /** Transforme la réponse de l'IA en valeurs pour les champs du joueur */
 export function fromAi(result, mode) {
-  const cards = (Array.isArray(result.cards) ? result.cards : [])
-    .map((c) => ({
+  // une tuile par carte différente (les exemplaires identiques sont regroupés)
+  const cards = [];
+  for (const c of Array.isArray(result.cards) ? result.cards : []) {
+    const card = {
       name: String(c.name || 'Carte').slice(0, 60),
       points: Math.max(0, Math.round(Number(c.points) || 0)),
+      qty: Math.max(1, Math.min(20, Math.round(Number(c.count) || 1))),
       photo: Math.round(Number(c.photo) || 1) - 1,
       box: Array.isArray(c.box_2d) && c.box_2d.length === 4 && c.box_2d.every((v) => Number.isFinite(Number(v))) ? c.box_2d.map(Number) : null,
-    }));
+    };
+    const same = cards.find((x) => x.points === card.points && x.name.trim().toLowerCase() === card.name.trim().toLowerCase());
+    if (same) same.qty += card.qty;
+    else cards.push(card);
+  }
   const warnings = [...(Array.isArray(result.warnings) ? result.warnings.map(String) : [])];
   let track = Number.isFinite(result.track_points) ? Math.round(result.track_points) : null;
   if (track !== null && (track < 0 || track > 99)) {
@@ -117,7 +125,7 @@ export function fromAi(result, mode) {
   return {
     track: track === null ? '' : String(track),
     tokens: String(tokens),
-    cards: String(cards.reduce((s, c) => s + c.points, 0)),
+    cards: String(cardSum(cards)),
     titan: titan === null ? '' : String(titan),
     cardList: cards,
     warnings,
@@ -167,22 +175,37 @@ async function cropCards(cards, list) {
   return cards;
 }
 
-const cardSum = (list) => list.reduce((s, c) => s + (Number(c.points) || 0), 0);
+/** Nombre d'exemplaires d'une carte (1 par défaut) */
+export const qtyOf = (c) => (Number.isFinite(Number(c.qty)) ? Math.max(0, Math.round(Number(c.qty))) : 1);
+export const cardSum = (list) => list.reduce((s, c) => s + qtyOf(c) * (Number(c.points) || 0), 0);
+const cardCount = (list) => list.reduce((s, c) => s + qtyOf(c), 0);
 
-/** Miniatures des cartes avec leur nombre de points (modifiable si `edit`) */
+/** Une miniature par carte différente : nombre d'exemplaires et score (nombre × points), modifiables si `edit` */
 function cardGrid(list, i, edit) {
   return `<div class="df-cards">${list
-    .map(
-      (c, k) => `<figure class="df-cardtile">
+    .map((c, k) => {
+      const q = qtyOf(c);
+      const pts = Number(c.points) || 0;
+      const at = `data-i="${i}" data-k="${k}"`;
+      return `<figure class="df-cardtile">
         ${c.img ? `<img src="${c.img}" alt="${esc(c.name)}">` : `<span class="df-noimg" aria-hidden="true">🃏</span>`}
-        <figcaption>${
-          edit
-            ? `<input class="df-cardpts" type="text" inputmode="numeric" value="${esc(c.points)}" data-input="df-cardpts" data-i="${i}" data-k="${k}" aria-label="${esc(c.name)} : points">
-              <button type="button" class="df-carddel" data-act="df-card-del" data-i="${i}" data-k="${k}" aria-label="Retirer ${esc(c.name)}">✕</button>`
-            : `<strong>${c.points}</strong>`
-        }<span class="df-cardname">${esc(c.name)}</span></figcaption>
-      </figure>`,
-    )
+        ${edit ? `<button type="button" class="df-carddel" data-act="df-card-del" ${at} aria-label="Retirer ${esc(c.name)}">✕</button>` : ''}
+        <figcaption>
+          <span class="df-cardname">${esc(c.name)}</span>
+          ${
+            edit
+              ? `<div class="df-qty" role="group" aria-label="${esc(c.name)} : nombre de cartes">
+                  <button type="button" data-act="df-card-qty" data-delta="-1" ${at} ${q <= 1 ? 'disabled' : ''} aria-label="Une carte de moins">−</button>
+                  <output>${q}</output>
+                  <button type="button" data-act="df-card-qty" data-delta="1" ${at} ${q >= 20 ? 'disabled' : ''} aria-label="Une carte de plus">+</button>
+                </div>
+                <label class="df-unit">× <input class="df-cardpts" type="text" inputmode="numeric" value="${esc(c.points)}" data-input="df-cardpts" ${at} aria-label="${esc(c.name)} : points par carte"> pts</label>`
+              : `<span class="df-qtyro">${q} × ${pts}</span>`
+          }
+          <strong class="df-tilesum" data-out="df-tile-${i}-${k}">${q * pts} pts</strong>
+        </figcaption>
+      </figure>`;
+    })
     .join('')}${edit ? `<button type="button" class="df-cardadd" data-act="df-card-add" data-i="${i}">➕<br>Carte</button>` : ''}</div>`;
 }
 
@@ -244,9 +267,9 @@ function playerCard(c) {
   const list = Array.isArray(p.cardList) ? p.cardList : null;
   const sum = list ? cardSum(list) : 0;
   const cards = list
-    ? `<h4>🃏 Cartes exploit <span class="muted small">(touche un nombre pour le corriger)</span></h4>
+    ? `<h4>🃏 Cartes exploit <span class="muted small">(− / + pour le nombre de cartes)</span></h4>
       ${cardGrid(list, i, true)}
-      <p class="muted small" data-out="df-cardsum">${plural(list.length, 'carte')} · somme : <strong>${sum} pts</strong>${toNum(p.cards) !== sum ? ` <span class="bad-text">(le tableau indique ${toNum(p.cards)})</span>` : ''}</p>`
+      <p class="df-cardtotal" data-out="df-cardsum">${plural(cardCount(list), 'carte')} · score des cartes : <strong>${sum} pts</strong>${toNum(p.cards) !== sum ? ` <span class="bad-text">(le tableau indique ${toNum(p.cards)})</span>` : ''}</p>`
     : `<button type="button" class="link" data-act="df-card-add" data-i="${i}">🃏 Saisir les cartes une par une</button>`;
   const warn = (p.warnings || []).length ? `<div class="check bad">⚠️ ${p.warnings.map(esc).join('<br>')}</div>` : '';
   return `<section class="panel" id="df-card">
@@ -311,6 +334,14 @@ const actions = {
     const cell = document.querySelector(`[data-input="df-cell"][data-f="cards"][data-i="${i}"]`);
     if (cell) cell.value = p.cards;
   },
+  'df-card-qty'(el) {
+    const p = cur().state.p[Number(el.dataset.i)];
+    const card = p?.cardList?.[Number(el.dataset.k)];
+    if (!card) return;
+    card.qty = Math.max(1, Math.min(20, qtyOf(card) + Number(el.dataset.delta)));
+    p.cards = String(cardSum(p.cardList));
+    save();
+  },
   'df-card-del'(el) {
     const p = cur().state.p[Number(el.dataset.i)];
     p.cardList.splice(Number(el.dataset.k), 1);
@@ -319,7 +350,7 @@ const actions = {
   },
   'df-card-add'(el) {
     const p = cur().state.p[Number(el.dataset.i)];
-    (p.cardList ||= []).push({ name: 'Carte ajoutée', points: 0 });
+    (p.cardList ||= []).push({ name: 'Carte ajoutée', points: 0, qty: 1 });
     p.cards = String(cardSum(p.cardList));
     save();
     setTimeout(() => {
@@ -389,7 +420,7 @@ const actions = {
       body: `<div class="ai-sum">
         <p>Piste de gloire : <strong>${v.track === '' ? '?' : v.track}</strong></p>
         <p>Jetons 100 : <strong>${v.tokens}</strong> → ${d.tokens} pts</p>
-        <p>Cartes exploit : <strong>${d.cards} pts</strong> (${plural(v.cardList.length, 'carte')})</p>
+        <p>Cartes exploit : <strong>${d.cards} pts</strong> (${plural(cardCount(v.cardList), 'carte')})</p>
         ${v.cardList.length ? cardGrid(v.cardList, i, false) : ''}
         ${mode === 'titans' ? `<p>Allégeance Titans : <strong>${v.titan === '' ? '?' : v.titan}</strong></p>` : ''}
         <p class="big">Total : <strong>${d.total} pts</strong></p>
